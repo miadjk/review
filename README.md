@@ -16,7 +16,8 @@ It is plain HTML, CSS and JavaScript, with no build step and no backend. Progres
 - **Module quizzes** combine the handout questions with the lab questions mapped to that module. You can also practise the handout questions on their own.
 - In practice mode you get **instant feedback**, an explanation, and the source (lab step, or module figure and section).
 - **Shuffled** questions and choices on every attempt.
-- **Exam mode**: a timed, balanced sample across all labs and module handouts, with a question palette and a full review after you submit.
+- **Final Mock Examination** (`#/final`): 80 items in 2 hours, in four tests of 20 items each (I Multiple Choice, II Identification, III Enumeration, IV Matching Type). Items are drawn at random from Modules 1–6 and Labs 2–6 according to a table of specifications. The exam has a countdown timer, the question number, answered and flagged counts, a progress bar, a question navigator grouped by test, flagging (button or **F**) and a review screen for unanswered and flagged items. It warns you at 30, 10, 5 and 1 minutes left and submits automatically at 0:00. An exam in progress survives a page refresh. After you submit, you get your score, a breakdown by test, module, source and category, your weakest areas, and the correct answer, explanation and source for every item.
+- **Custom exam**: a timed, balanced sample across chosen labs and module handouts, with a question palette and a full review after you submit.
 - **Mistakes**: practise only the questions you last answered wrong.
 - A **dashboard** and **progress** page with mastery per lab, module and category, plus your attempt history. Progress can be exported as JSON.
 - Black, white and gray design, responsive, with a dark mode. Keyboard: `1–4`/`A–D` to answer, `Enter`/`→` for the next question.
@@ -52,6 +53,7 @@ registry.js     question registry: QB.add (multiple choice) and QB.addX (other f
 check.js        automatic answer checking for enumeration, identification, typing, matching, short answer
 meta.js         course, category and lab metadata + lab study notes
 modules.js      module titles + module study notes (from the handouts)
+final.js        Final Mock Examination: blueprint (80 items / 120 min), sampler, save/restore
 q-lab2..6.js    lab multiple-choice banks
 x-lab2..6.js    lab enumeration / identification / typing / matching / short-answer banks
 q-mod2..6.js    module-handout multiple-choice banks

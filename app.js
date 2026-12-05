@@ -36,8 +36,9 @@
     return Math.round((exam - today) / 86400000);
   };
   const fmtTime = (sec) => {
-    const m = Math.floor(sec / 60), s = sec % 60;
-    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    const mm = String(m).padStart(2, "0"), ss = String(s).padStart(2, "0");
+    return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
   };
 
   // ---------- question formats ----------
@@ -114,10 +115,11 @@
     }
     const score = session.items.filter(isOk).length;
     session.score = score;
+    if (session.final) FINAL.clear();
     Store.addHistory({
       date: new Date().toISOString(),
       title: session.title,
-      mode: session.mode,
+      mode: session.final ? "final" : session.mode,
       score,
       total: session.items.length,
       elapsed: session.elapsed,
@@ -187,7 +189,8 @@
       <p class="formats">${Object.entries(QTYPES).map(([t, label]) => `<button class="pill ghost" data-act="qtype" data-scope="all:" data-t="${t}" title="Practise ${esc(label)} questions">${esc(label)} · ${ALL.filter((q) => q.t === t).length}</button>`).join("")}</p>
 
       <section class="actions">
-        <a class="btn primary" href="#/exam">Start mock exam</a>
+        <a class="btn primary" href="#/final">Final mock exam · 80 items · 2 h</a>
+        <a class="btn" href="#/exam">Custom mock exam</a>
         <button class="btn" data-act="quick">Quick 20 (mixed)</button>
         <a class="btn" href="#/mistakes">Practise mistakes${wrong ? ` (${wrong})` : ""}</a>
       </section>
@@ -209,7 +212,7 @@
 
   function historyRow(h) {
     const pct = Math.round((h.score / h.total) * 100);
-    return `<tr><td>${esc(h.title)}</td><td>${h.mode === "exam" ? "Exam" : "Practice"}</td>
+    return `<tr><td>${esc(h.title)}</td><td>${h.mode === "final" ? "Final mock" : h.mode === "exam" ? "Exam" : "Practice"}</td>
       <td><strong>${h.score}/${h.total}</strong> <span class="muted">(${pct}%)</span></td>
       <td class="muted">${new Date(h.date).toLocaleString()}</td></tr>`;
   }
@@ -365,7 +368,8 @@
 
   function viewExamSetup() {
     return `
-      <h1>Mock examination</h1>
+      <h1>Custom mock examination</h1>
+      <div class="panel final-callout"><strong>Preparing for December 10?</strong> Take the <a href="#/final">Final Mock Examination</a>: 80 items, 2 hours, Tests I–IV, covering Modules 1–6 and every lab. Use this page to build your own shorter practice exams.</div>
       <p class="muted">A full simulation across every lab and module handout, mixing all six question formats. Answers are hidden until you submit, there's a timer, and you can move between questions freely.</p>
       <form class="panel form" id="exam-form">
         <fieldset>
@@ -552,6 +556,7 @@
   function viewQuiz() {
     if (!session) return `<div class="panel">No active quiz. <a href="#/">Go to dashboard</a></div>`;
     if (session.finished) { location.hash = "#/results"; return ""; }
+    if (session.final) return viewFinalQuestion();
     const it = session.items[session.idx];
     const n = session.items.length;
     const exam = session.mode === "exam";
@@ -620,6 +625,7 @@
 
   function viewResults() {
     if (!session || !session.finished) return `<div class="panel">No results yet. <a href="#/">Go to dashboard</a></div>`;
+    if (session.final) return viewFinalResults();
     const n = session.items.length;
     const pct = Math.round((session.score / n) * 100);
     const wrongItems = session.items.filter((it) => !isOk(it));
@@ -663,6 +669,279 @@
       <div class="review-list">${review}</div>`;
   }
 
+
+  // ---------- Final Mock Examination ----------
+  const plain = (s) => String(s).replace(/\{\{|\}\}/g, "");
+  const excerpt = (s, n = 120) => { const t = plain(s); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+  const timeLeft = () => Math.max(0, session.timeLimit - Math.round((Date.now() - session.startedAt) / 1000));
+
+  function startFinal(grouped) {
+    clearInterval(timerHandle);
+    const qs = FINAL.arrange(FINAL.sample(ALL), grouped);
+    session = {
+      title: FINAL.title, mode: "exam", final: true, grouped, back: "#/final",
+      items: qs.map(buildItem), idx: 0, startedAt: Date.now(), timeLimit: FINAL.minutes * 60,
+      finished: false, source: qs, warned: {}, reviewFilter: "all", resultFilter: "all",
+    };
+    FINAL.save(session);
+    location.hash = "#/quiz";
+  }
+
+  function finalPartStart(t) {
+    return session.items.findIndex((x) => x.q.t === t);
+  }
+
+  function viewFinalIntro() {
+    const inProgress = session && session.final && !session.finished;
+    const q = FINAL.quota;
+    const mods = Object.keys(q);
+    const tot = (t) => mods.reduce((s, m) => s + q[m][t], 0);
+    const past = Store.get().history.filter((h) => h.mode === "final").slice(0, 5);
+    return `
+      <p class="eyebrow">${esc(COURSE.code)} · ${esc(COURSE.title)}</p>
+      <h1>Final Mock Examination</h1>
+      <p class="muted">A full-length simulation of the final examination. ${esc(COURSE.exam.label)}.</p>
+      ${inProgress ? `<div class="panel exam-resume"><strong>An examination is in progress.</strong> ${fmtTime(timeLeft())} remaining, ${session.items.filter(answered).length} of ${session.items.length} answered. The clock keeps running while you are away.
+        <div class="actions"><a class="btn primary" href="#/quiz">Resume examination</a><button class="btn ghost" data-act="final-abandon">Abandon and discard it</button></div></div>` : ""}
+      <div class="stats">
+        <div class="stat"><span class="num">${FINAL.total}</span><span>items</span></div>
+        <div class="stat"><span class="num">${FINAL.minutes / 60} h</span><span>time limit</span></div>
+        <div class="stat"><span class="num">4</span><span>test types</span></div>
+        <div class="stat"><span class="num">10</span><span>sources</span></div>
+      </div>
+      <h2 class="section-title">Coverage</h2>
+      <p>${esc(COURSE.coverage)}. Items are drawn from the Module 2–6 handouts, the Laboratory Exercise 2–6 worksheets, and the Module 1 tools used in those labs. Every item cites its source in the answer key.</p>
+      <h2 class="section-title">Table of specifications</h2>
+      <div class="table-wrap"><table class="table tos">
+        <thead><tr><th>Module</th>${FINAL.tests.map((x) => `<th>Test ${x.roman}<br><span class="muted small">${esc(x.name)}</span></th>`).join("")}<th>Total</th></tr></thead>
+        <tbody>${mods.map((m) => {
+          const mod = MODULES.find((x) => x.id === Number(m));
+          const row = FINAL.tests.map((x) => q[m][x.t]);
+          return `<tr><td><strong>Module ${m}</strong><br><span class="muted small">${esc(mod ? mod.subtitle : "")}</span></td>${row.map((v) => `<td>${v}</td>`).join("")}<td><strong>${row.reduce((a, b) => a + b, 0)}</strong></td></tr>`;
+        }).join("")}
+        <tr class="tos-total"><td><strong>Total</strong></td>${FINAL.tests.map((x) => `<td><strong>${tot(x.t)}</strong></td>`).join("")}<td><strong>${FINAL.total}</strong></td></tr></tbody>
+      </table></div>
+      <p class="small muted">Inside each module, items alternate between the lab worksheets and the module handout, and spread across roles, commands, command functions, syntax, procedures, concepts and troubleshooting. Each attempt draws a new random paper.</p>
+      <h2 class="section-title">Instructions</h2>
+      <ol class="exam-rules">
+        ${FINAL.tests.map((x) => `<li><strong>Test ${x.roman}. ${esc(x.name)}.</strong> ${esc(x.directions)}</li>`).join("")}
+        <li>The <strong>2-hour countdown</strong> starts when you begin. It keeps running if you leave the page or refresh, and your answers are kept.</li>
+        <li>Move freely between items with <strong>Previous / Next</strong> or the question navigator. <strong>Flag</strong> any item you want to revisit.</li>
+        <li>Use <strong>Review answers</strong> to see every unanswered and flagged item before you submit.</li>
+        <li>No answers are shown during the examination. When time runs out, the examination is <strong>submitted automatically</strong>.</li>
+        <li>After submitting, you get your score, a performance summary, and the correct answer with an explanation for every item.</li>
+      </ol>
+      <form class="panel form" id="final-form">
+        <label class="check"><input type="checkbox" name="grouped" checked> Arrange the paper by test type (Test I to IV), like a printed exam. Items are shuffled inside each test. Untick to mix all types in random order.</label>
+        <button class="btn primary" type="submit" ${inProgress ? "disabled" : ""}>Begin examination</button>
+        ${inProgress ? `<p class="small muted">Finish or abandon the examination in progress first.</p>` : ""}
+      </form>
+      ${past.length ? `<h2 class="section-title">Previous attempts</h2>
+      <div class="table-wrap"><table class="table"><thead><tr><th>Score</th><th>Time used</th><th>Date</th></tr></thead>
+      <tbody>${past.map((h) => `<tr><td><strong>${h.score}/${h.total}</strong> <span class="muted">(${Math.round((h.score / h.total) * 100)}%)</span></td><td>${fmtTime(h.elapsed || 0)}</td><td class="muted">${new Date(h.date).toLocaleString()}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  }
+
+  function examBar() {
+    const n = session.items.length;
+    const ans = session.items.filter(answered).length;
+    const flg = session.items.filter((x) => x.flag).length;
+    const left = timeLeft();
+    return `
+      <div class="exam-bar">
+        <div class="exam-id"><strong>${esc(FINAL.title)}</strong><span class="small muted">Modules 1–6 · Labs 2–6 · ${n} items · ${FINAL.minutes} minutes</span></div>
+        <div class="exam-clock"><span class="small muted">Time remaining</span><span class="timer ${left <= 300 ? "low" : ""}" id="timer" role="timer" aria-live="off">${fmtTime(left)}</span></div>
+      </div>
+      <div class="exam-progress">
+        <span class="small"><strong id="ans-count">${ans}</strong> of ${n} answered · <strong id="flag-count">${flg}</strong> flagged</span>
+        <span class="small muted">${Math.round((ans / n) * 100)}% complete</span>
+      </div>
+      ${pctBar(Math.round((ans / n) * 100), "Examination progress")}`;
+  }
+
+  function finalPalette() {
+    const btn = (x, i) => `<button class="${i === session.idx ? "cur" : ""} ${answered(x) ? "done" : ""} ${x.flag ? "flag" : ""}" data-act="goto" data-i="${i}" aria-label="Question ${i + 1}${answered(x) ? ", answered" : ", unanswered"}${x.flag ? ", flagged" : ""}">${i + 1}</button>`;
+    const groups = session.grouped
+      ? FINAL.tests.map((x) => {
+          const idx = session.items.map((it, i) => (it.q.t === x.t ? i : -1)).filter((i) => i >= 0);
+          return idx.length ? `<p class="palette-head">Test ${x.roman} · ${esc(x.name)} <span class="muted">(${idx[0] + 1}–${idx[idx.length - 1] + 1})</span></p><div class="palette">${idx.map((i) => btn(session.items[i], i)).join("")}</div>` : "";
+        }).join("")
+      : `<div class="palette">${session.items.map(btn).join("")}</div>`;
+    return `<section class="navigator" aria-label="Question navigator">
+      <div class="nav-head"><strong>Question navigator</strong>
+        <span class="legend"><span class="lg done"></span>Answered <span class="lg"></span>Unanswered <span class="lg flag"></span>Flagged <span class="lg cur"></span>Current</span></div>
+      ${groups}</section>`;
+  }
+
+  function viewFinalQuestion() {
+    const it = session.items[session.idx];
+    const n = session.items.length;
+    const test = FINAL.testOf(it.q.t);
+    const first = session.grouped && finalPartStart(it.q.t) === session.idx;
+    return `
+      <div class="quiz final-exam">
+        ${examBar()}
+        ${session.grouped ? `<div class="test-head ${first ? "first" : ""}"><strong>Test ${test.roman}. ${esc(test.name)}</strong>${first ? `<p class="small muted">${esc(test.directions)}</p>` : ""}</div>` : ""}
+        <div class="exam-q">
+          <div class="exam-q-head">
+            <span class="q-no">Question ${session.idx + 1} <span class="muted">of ${n}</span></span>
+            <span class="q-tags">${session.grouped ? "" : `<span class="pill ghost">${esc(test.name)}</span>`}<span class="pill ghost">1 pt</span></span>
+            <button class="btn sm flag-btn ${it.flag ? "on" : ""}" data-act="flag" aria-pressed="${!!it.flag}">${it.flag ? "⚑ Flagged" : "⚐ Flag for review"}</button>
+          </div>
+          <h2 class="question">${fmt(it.q.q)}</h2>
+          ${answerArea(it, false, true)}
+        </div>
+        <div class="quiz-nav">
+          <button class="btn" data-act="prev" ${session.idx === 0 ? "disabled" : ""}>← Previous</button>
+          <button class="btn ghost" data-act="final-review">Review answers</button>
+          ${session.idx < n - 1 ? `<button class="btn primary" data-act="next">Next →</button>` : `<button class="btn primary" data-act="final-review">Finish: review &amp; submit</button>`}
+        </div>
+        ${finalPalette()}
+      </div>`;
+  }
+
+  function viewFinalReview() {
+    if (!session || !session.final) { location.hash = "#/final"; return ""; }
+    if (session.finished) { location.hash = "#/results"; return ""; }
+    const n = session.items.length;
+    const un = session.items.filter((x) => !answered(x)).length;
+    const fl = session.items.filter((x) => x.flag).length;
+    const f = session.reviewFilter || "all";
+    const rows = session.items.map((it, i) => ({ it, i })).filter(({ it }) =>
+      f === "all" || (f === "unanswered" && !answered(it)) || (f === "flagged" && it.flag) || (f === "answered" && answered(it)));
+    const tab = (k, label, c) => `<button class="btn sm ${f === k ? "primary" : "ghost"}" data-act="review-filter" data-f="${k}">${label} (${c})</button>`;
+    return `
+      <div class="quiz final-exam">
+        ${examBar()}
+        <h1>Review your answers</h1>
+        <p class="muted">Check every item before you submit. Select a question to go back to it. Answers cannot be changed after submission.</p>
+        <div class="stats">
+          <div class="stat"><span class="num">${n - un}</span><span>answered</span></div>
+          <div class="stat"><span class="num">${un}</span><span>unanswered</span></div>
+          <div class="stat"><span class="num">${fl}</span><span>flagged</span></div>
+        </div>
+        <div class="btn-group filters">${tab("all", "All", n)}${tab("unanswered", "Unanswered", un)}${tab("flagged", "Flagged", fl)}${tab("answered", "Answered", n - un)}</div>
+        <div class="review-table">${rows.length ? rows.map(({ it, i }) => {
+          const t = FINAL.testOf(it.q.t);
+          return `<button class="review-row ${answered(it) ? "" : "empty"}" data-act="final-goto" data-i="${i}">
+            <span class="rr-no">${i + 1}</span>
+            <span class="rr-test">Test ${t.roman}</span>
+            <span class="rr-q">${esc(excerpt(it.q.q))}</span>
+            <span class="rr-status">${answered(it) ? "Answered" : "Unanswered"}${it.flag ? " · ⚑" : ""}</span>
+          </button>`;
+        }).join("") : `<p class="muted">Nothing here.</p>`}</div>
+        ${un ? `<div class="panel">You have <strong>${un} unanswered</strong> item${un === 1 ? "" : "s"}. Unanswered items score zero.</div>` : ""}
+        <div class="quiz-nav">
+          <button class="btn" data-act="final-back">← Return to question ${session.idx + 1}</button>
+          <button class="btn primary" data-act="final-submit">Submit examination</button>
+        </div>
+      </div>`;
+  }
+
+  function finalSubmit() {
+    const n = session.items.length;
+    const un = session.items.filter((x) => !answered(x)).length;
+    const fl = session.items.filter((x) => x.flag).length;
+    const msg = `Submit the examination now?\n\nAnswered: ${n - un} of ${n}\nUnanswered: ${un}\nFlagged: ${fl}\nTime remaining: ${fmtTime(timeLeft())}\n\nYou cannot change your answers after submitting.`;
+    if (confirm(msg)) finishSession();
+  }
+
+  function toast(text) {
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.setAttribute("role", "alert");
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 7000);
+  }
+
+  function viewFinalResults() {
+    const items = session.items;
+    const n = items.length;
+    const pct = Math.round((session.score / n) * 100);
+    const un = items.filter((x) => !answered(x));
+    const partial = items.filter((x) => !isOk(x) && x.res && x.res.count > 0 && ["enum", "match"].includes(x.q.t));
+    const wrong = items.filter((x) => answered(x) && !isOk(x));
+    const f = session.resultFilter || "all";
+
+    const groupStats = (keyFn) => {
+      const g = {};
+      items.forEach((it) => { const k = keyFn(it); g[k] = g[k] || { t: 0, ok: 0 }; g[k].t++; if (isOk(it)) g[k].ok++; });
+      return g;
+    };
+    const rows = (g, labelFn, hrefFn) => Object.entries(g).map(([k, v]) => {
+      const p = Math.round((v.ok / v.t) * 100);
+      return `<div class="cat-row"><div class="cat-info"><strong>${hrefFn ? `<a href="${hrefFn(k)}">${esc(labelFn(k))}</a>` : esc(labelFn(k))}</strong><span class="muted small">${v.ok}/${v.t} correct · ${p}%</span>${pctBar(p, labelFn(k))}</div></div>`;
+    }).join("");
+    const byTest = groupStats((it) => it.q.t);
+    const byMod = groupStats((it) => it.q.module);
+    const bySrc = groupStats((it) => it.q.lab);
+    const byCat = groupStats((it) => it.q.cat);
+    const testOrder = {};
+    FINAL.tests.forEach((x) => { if (byTest[x.t]) testOrder[x.t] = byTest[x.t]; });
+    const modOrder = {};
+    Object.keys(byMod).sort((a, b) => a - b).forEach((k) => { modOrder[k] = byMod[k]; });
+
+    // Weakest areas (by module and by category), lowest score first.
+    const weak = [
+      ...Object.entries(byMod).map(([k, v]) => ({ label: `Module ${k}`, href: MODULES.find((m) => m.id === Number(k) && m.notes) ? `#/module/${k}/notes` : `#/module/${k}`, p: v.ok / v.t, v })),
+      ...Object.entries(byCat).map(([k, v]) => ({ label: CATEGORIES[k], href: null, p: v.ok / v.t, v })),
+    ].filter((w) => w.v.t >= 3 && w.p < 1).sort((a, b) => a.p - b.p).slice(0, 4);
+
+    const verdict = pct >= 90 ? "Excellent. You are well prepared across the course." : pct >= 75 ? "Good. Review the items you missed and your weakest areas below." : pct >= 50 ? "Fair. Re-read the study notes for your weakest modules, then take a new paper." : "Needs work. Start with the study notes for each module, then retake the examination.";
+
+    const shown = items.map((it, i) => ({ it, i })).filter(({ it }) =>
+      f === "all" || (f === "incorrect" && answered(it) && !isOk(it)) || (f === "unanswered" && !answered(it)) || (f === "flagged" && it.flag) || (f === "correct" && isOk(it)));
+    const tab = (k, label, c) => `<button class="btn sm ${f === k ? "primary" : "ghost"}" data-act="result-filter" data-f="${k}">${label} (${c})</button>`;
+    const review = shown.map(({ it, i }) => {
+      const ok = isOk(it);
+      const t = FINAL.testOf(it.q.t);
+      return `<details class="review ${ok ? "ok" : "bad"}" ${ok ? "" : "open"}>
+        <summary><span class="mark">${ok ? "✓" : "✗"}</span> ${i + 1}. <span class="pill ghost tiny">Test ${t.roman} · ${esc(t.name)}</span>${it.flag ? ` <span class="pill ghost tiny">⚑ flagged</span>` : ""} ${fmt(it.q.q)}</summary>
+        <div class="review-body">
+          <p><strong>Your answer:</strong> ${esc(yourAnswerText(it))}</p>
+          <p><strong>${verdictLabel(it)}</strong></p>
+          ${solutionHtml(it)}
+          <p><strong>Explanation:</strong> ${fmt(it.q.exp)}</p>
+          <p class="src">${labName(it.q.lab)} · Module ${it.q.module} · ${esc(CATEGORIES[it.q.cat])} · ${esc(it.q.src)}</p>
+        </div></details>`;
+    }).join("");
+
+    return `
+      <p class="eyebrow">${esc(FINAL.title)} · Result</p>
+      ${session.autoSubmitted ? `<div class="panel exam-resume"><strong>Time expired.</strong> The examination was submitted automatically when the 2-hour limit was reached.</div>` : ""}
+      <section class="result-hero">
+        <div class="score-ring" style="--p:${pct}"><span>${pct}%</span></div>
+        <div>
+          <h1>${session.score} / ${n}</h1>
+          <p class="muted">${verdict}</p>
+          <p class="small muted">Time used: ${fmtTime(Math.min(session.elapsed, session.timeLimit))} of ${fmtTime(session.timeLimit)} · ${new Date(session.startedAt).toLocaleString()}</p>
+        </div>
+      </section>
+      <div class="stats">
+        <div class="stat"><span class="num">${session.score}</span><span>correct</span></div>
+        <div class="stat"><span class="num">${wrong.length}</span><span>incorrect</span></div>
+        <div class="stat"><span class="num">${un.length}</span><span>unanswered</span></div>
+        <div class="stat"><span class="num">${partial.length}</span><span>partly right (0 pts)</span></div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" data-act="final-new">Take a new paper</button>
+        ${session.score < n ? `<button class="btn" data-act="retry-wrong">Practise the ${n - session.score} missed items</button>` : ""}
+        <a class="btn ghost" href="#/">Dashboard</a>
+      </div>
+      <h2 class="section-title">Performance summary</h2>
+      <div class="two-col">
+        <div><h3 class="sub-title">By test</h3><div class="cat-list">${rows(testOrder, (t) => { const x = FINAL.testOf(t); return `Test ${x.roman} · ${x.name}`; })}</div>
+          <h3 class="sub-title">By module</h3><div class="cat-list">${rows(modOrder, (k) => { const m = MODULES.find((x) => x.id === Number(k)); return `Module ${k}${m ? " · " + m.subtitle.replace(/^Topics? [\d–]+ · /, "") : ""}`; }, (k) => `#/module/${k}`)}</div></div>
+        <div><h3 class="sub-title">By category</h3><div class="cat-list">${rows(byCat, (c) => CATEGORIES[c])}</div>
+          <h3 class="sub-title">By source</h3><div class="cat-list">${rows(bySrc, (id) => labName(id), (id) => srcHref(id))}</div></div>
+      </div>
+      ${weak.length ? `<h2 class="section-title">Focus your review on</h2>
+        <ul class="focus-list">${weak.map((w) => `<li>${w.href ? `<a href="${w.href}">${esc(w.label)}</a>` : `<strong>${esc(w.label)}</strong>`}: ${w.v.ok}/${w.v.t} correct (${Math.round(w.p * 100)}%)</li>`).join("")}</ul>` : ""}
+      <h2 class="section-title">Answer key and explanations</h2>
+      <div class="btn-group filters">${tab("all", "All", n)}${tab("incorrect", "Incorrect", wrong.length)}${tab("unanswered", "Unanswered", un.length)}${tab("flagged", "Flagged", items.filter((x) => x.flag).length)}${tab("correct", "Correct", session.score)}</div>
+      <div class="review-list">${review || `<p class="muted">Nothing here.</p>`}</div>`;
+  }
+
   function viewNotFound() {
     return `<h1>Not found</h1><p><a href="#/">Back to dashboard</a></p>`;
   }
@@ -680,20 +959,27 @@
     else if (a === "modules") html = viewModules();
     else if (a === "module") { html = viewModule(Number(b), c); nav = "modules"; }
     else if (a === "exam") html = viewExamSetup();
+    else if (a === "final") html = viewFinalIntro();
+    else if (a === "final-review") { html = viewFinalReview(); nav = "final"; }
     else if (a === "mistakes") html = viewMistakes();
     else if (a === "progress") html = viewProgress();
-    else if (a === "quiz") { html = viewQuiz(); nav = ""; }
-    else if (a === "results") { html = viewResults(); nav = ""; }
+    else if (a === "quiz") { html = viewQuiz(); nav = session && session.final ? "final" : ""; }
+    else if (a === "results") { html = viewResults(); nav = session && session.final ? "final" : ""; }
     else html = viewNotFound();
     return { html, nav };
   }
 
   function render() {
-    const { html, nav } = route();
+    let { html, nav } = route();
+    const live = session && session.final && !session.finished;
+    if (live && !["#/quiz", "#/final-review"].includes(location.hash)) {
+      html = `<div class="exam-banner"><span><strong>Final mock exam in progress</strong> · <span id="banner-timer">${fmtTime(timeLeft())}</span> left</span><a class="btn sm primary" href="#/quiz">Return to exam</a></div>` + html;
+    }
     $app.innerHTML = html;
     document.querySelectorAll(".nav a").forEach((el) => el.classList.toggle("active", el.dataset.nav === nav));
     document.querySelector(".nav").classList.remove("open");
-    if (location.hash === "#/quiz" && session && session.timeLimit && !session.finished) startTimer();
+    if (live) FINAL.save(session);
+    if (session && session.timeLimit && !session.finished && (live || location.hash === "#/quiz")) startTimer();
   }
 
   function startTimer() {
@@ -703,6 +989,15 @@
       const left = session.timeLimit - Math.round((Date.now() - session.startedAt) / 1000);
       const el = document.getElementById("timer");
       if (el) { el.textContent = fmtTime(Math.max(0, left)); el.classList.toggle("low", left <= 300); }
+      const bt = document.getElementById("banner-timer");
+      if (bt) bt.textContent = fmtTime(Math.max(0, left));
+      if (session.final) {
+        if (left <= 0) { session.autoSubmitted = true; finishSession(); toast("Time is up. Your examination was submitted automatically."); return; }
+        [[1800, "30 minutes remaining."], [600, "10 minutes remaining."], [300, "5 minutes remaining. Review your unanswered items."], [60, "1 minute remaining."]].forEach(([s, msg]) => {
+          if (left <= s && left > s - 5 && !session.warned[s]) { session.warned[s] = true; toast(msg); }
+        });
+        return;
+      }
       if (left <= 0) { alert("Time is up! Your exam will be submitted."); finishSession(); }
     }, 1000);
   }
@@ -773,7 +1068,25 @@
       case "reveal": submitCurrent(true); break;
       case "next": next(); break;
       case "prev": if (session.idx > 0) { session.idx--; render(); } break;
-      case "goto": session.idx = Number(t.dataset.i); render(); break;
+      case "goto": session.idx = Number(t.dataset.i); render(); if (session.final) window.scrollTo(0, 0); break;
+      case "flag": {
+        const it = session.items[session.idx];
+        it.flag = !it.flag;
+        render();
+        break;
+      }
+      case "final-review": location.hash = "#/final-review"; break;
+      case "final-back": location.hash = "#/quiz"; break;
+      case "final-goto": session.idx = Number(t.dataset.i); location.hash = "#/quiz"; window.scrollTo(0, 0); break;
+      case "final-submit": finalSubmit(); break;
+      case "review-filter": session.reviewFilter = t.dataset.f; render(); break;
+      case "result-filter": session.resultFilter = t.dataset.f; render(); break;
+      case "final-new": location.hash = "#/final"; break;
+      case "final-abandon":
+        if (confirm("Discard the examination in progress? Your answers will be lost and it will not be scored.")) {
+          clearInterval(timerHandle); FINAL.clear(); session = null; render();
+        }
+        break;
       case "submit": {
         const un = session.items.filter((x) => !answered(x)).length;
         if (!un || confirm(`${un} question(s) unanswered. Submit anyway?`)) finishSession();
@@ -834,12 +1147,22 @@
       if (cur) cur.classList.toggle("done", answered(it));
       const btn = document.getElementById("submit-btn");
       if (btn) btn.textContent = `Submit exam (${session.items.filter(answered).length}/${session.items.length})`;
+      const ac = document.getElementById("ans-count");
+      if (ac) ac.textContent = session.items.filter(answered).length;
+      if (session.final) FINAL.save(session);
     }
   }
   document.addEventListener("input", syncResponse);
   document.addEventListener("change", syncResponse);
 
   document.addEventListener("submit", (e) => {
+    if (e.target.id === "final-form") {
+      e.preventDefault();
+      if (session && session.final && !session.finished) return;
+      const grouped = new FormData(e.target).get("grouped") === "on";
+      if (confirm(`Begin the ${FINAL.title}?\n\n${FINAL.total} items · ${FINAL.minutes} minutes.\nThe timer starts now and submits automatically when it reaches zero.`)) startFinal(grouped);
+      return;
+    }
     if (e.target.id !== "exam-form") return;
     e.preventDefault();
     const f = new FormData(e.target);
@@ -871,6 +1194,7 @@
       }
       return;
     }
+    if (session.final && k === "f") { it.flag = !it.flag; render(); e.preventDefault(); return; }
     const map = { 1: 0, 2: 1, 3: 2, 4: 3, a: 0, b: 1, c: 2, d: 3 };
     if (it.q.t === "mc" && k in map) { pickAnswer(map[k]); e.preventDefault(); }
     else if (k === "enter" || k === "arrowright") {
@@ -891,6 +1215,22 @@
     Store.setTheme(t);
     applyTheme(t);
   });
+
+  // Resume a Final Mock Examination that was in progress before a refresh.
+  (function restoreFinal() {
+    const byId = Object.fromEntries(ALL.map((q) => [q.id, q]));
+    const saved = FINAL.load(byId);
+    if (!saved) return;
+    session = Object.assign({
+      title: FINAL.title, mode: "exam", final: true, back: "#/final", finished: false,
+      source: saved.items.map((x) => x.q), warned: {}, reviewFilter: "all", resultFilter: "all",
+    }, saved);
+    const left = session.timeLimit - Math.round((Date.now() - session.startedAt) / 1000);
+    if (left <= 0) {
+      session.autoSubmitted = true;
+      finishSession();
+    }
+  })();
 
   window.addEventListener("hashchange", render);
   window.addEventListener("beforeunload", (e) => {

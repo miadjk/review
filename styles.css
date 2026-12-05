@@ -295,3 +295,56 @@ textarea.answer-input { resize: vertical; min-height: 110px; line-height: 1.5; }
   .match-row .mark { grid-row: 1; grid-column: 2; }
   .two-col { grid-template-columns: 1fr; }
 }
+
+/* ---------- Final Mock Examination ---------- */
+.final-callout { margin-bottom: 18px; }
+.exam-resume { border-width: 2px; border-color: var(--text); margin: 16px 0; }
+.exam-rules { padding-left: 20px; display: grid; gap: 8px; }
+.tos th, .tos td { text-align: center; white-space: normal; }
+.tos th:first-child, .tos td:first-child { text-align: left; }
+.tos-total td { background: var(--surface); }
+.exam-bar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; margin: 0 0 12px; background: var(--bg); border: 1px solid var(--text); border-radius: var(--radius); }
+.exam-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.exam-clock { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.exam-progress { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.test-head { margin: 18px 0 6px; padding-bottom: 6px; border-bottom: 2px solid var(--text); }
+.test-head p { margin: 4px 0 0; }
+.exam-q { border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-top: 12px; background: var(--bg); }
+.exam-q-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.q-no { font-family: var(--mono); font-weight: 700; }
+.q-tags { display: inline-flex; gap: 6px; margin-right: auto; }
+.flag-btn.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.navigator { margin-top: 26px; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+.navigator .palette { margin-top: 6px; }
+.nav-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.palette-head { margin: 14px 0 0; font-size: 0.8rem; font-weight: 600; }
+.palette button.flag { position: relative; border-style: dashed; border-color: var(--text); }
+.palette button.flag::after { content: "⚑"; position: absolute; top: -7px; right: -4px; font-size: 0.7rem; background: var(--bg); line-height: 1; }
+.legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 0.75rem; color: var(--muted); }
+.legend .lg { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--border); border-radius: 3px; vertical-align: -2px; margin-right: 2px; background: var(--bg); }
+.legend .lg.done { background: var(--surface-2); }
+.legend .lg.flag { border: 1px dashed var(--text); }
+.legend .lg.cur { border: 2px solid var(--text); }
+.filters { justify-content: flex-start; margin: 14px 0; }
+.review-table { display: grid; gap: 4px; }
+.review-row { display: grid; grid-template-columns: 42px 64px 1fr auto; gap: 10px; align-items: center; text-align: left; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 0.88rem; cursor: pointer; }
+.review-row:hover { background: var(--surface); }
+.review-row.empty { border-left: 4px solid var(--text); }
+.rr-no { font-family: var(--mono); font-weight: 700; }
+.rr-test, .rr-status { color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
+.rr-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-hero { display: flex; align-items: center; gap: 24px; margin: 10px 0 18px; }
+.result-hero h1 { margin: 0; font-size: 2.4rem; }
+.focus-list { padding-left: 20px; display: grid; gap: 6px; }
+.pill.tiny { font-size: 0.7rem; padding: 1px 6px; }
+.exam-banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 18px; border: 2px solid var(--text); border-radius: var(--radius); }
+.exam-banner #banner-timer { font-family: var(--mono); font-weight: 700; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; background: var(--text); color: var(--bg); padding: 12px 18px; border-radius: 8px; font-weight: 600; box-shadow: 0 6px 24px rgba(0,0,0,.25); max-width: calc(100vw - 32px); }
+@media (max-width: 760px) {
+  .exam-bar { padding: 8px 10px; }
+  .exam-id span { display: none; }
+  .review-row { grid-template-columns: 34px 1fr; }
+  .rr-test, .rr-status { grid-column: 2; }
+  .rr-q { white-space: normal; }
+  .result-hero { flex-direction: column; align-items: flex-start; }
+}
