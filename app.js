@@ -4,7 +4,9 @@
 
   const $app = document.getElementById("app");
   const ALL = QB.questions;
-  const labById = Object.fromEntries(LABS.map((l) => [l.id, l]));
+  // Question sources: the lab worksheets plus the module handouts.
+  const SOURCES = [...LABS, ...(window.HANDOUTS || [])];
+  const labById = Object.fromEntries(SOURCES.map((l) => [l.id, l]));
 
   // ---------- helpers ----------
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -24,7 +26,9 @@
     </div>`;
   const byLab = (id) => ALL.filter((q) => q.lab === id);
   const byModule = (n) => ALL.filter((q) => q.module === n);
-  const labName = (id) => `Lab ${labById[id].num}`;
+  const labName = (id) => (labById[id].handout ? `Module ${labById[id].num} handout` : `Lab ${labById[id].num}`);
+  /** Where a source lives: a lab page, or a module page for handout questions. */
+  const srcHref = (id) => (labById[id].handout ? `#/module/${labById[id].module}` : `#/lab/${id}`);
   const daysToExam = () => {
     const exam = new Date(COURSE.exam.date + "T00:00:00");
     const now = new Date();
@@ -234,9 +238,9 @@
     }
     return `
       <a class="card" href="#/module/${mod.id}">
-        <div class="card-head"><span class="pill">${esc(mod.title)}</span></div>
+        <div class="card-head"><span class="pill">${esc(mod.title)}</span><span class="muted small">${esc(mod.weeks || "")}</span></div>
         <h3>${esc(mod.subtitle)}</h3>
-        <p class="muted small">${qs.length} questions · ${m.seen} attempted</p>
+        <p class="muted small">${qs.length} questions · ${m.seen} attempted${mod.notes ? " · study notes" : ""}</p>
         ${pctBar(m.pct, `${mod.title} mastery`)}
         <p class="small mastery">${m.pct}% mastered</p>
       </a>`;
@@ -244,13 +248,13 @@
 
   function viewLabs() {
     return `<h1>Laboratory exercises</h1>
-      <p class="muted">Each lab has questions on roles, commands, command functions, syntax, procedure, concepts and troubleshooting, in six formats: multiple choice, enumeration, identification, typing, matching and short answer. Labs 2–6 are covered. The Lab 1 worksheets haven't been provided yet.</p>
+      <p class="muted">Each lab has questions on roles, commands, command functions, syntax, procedure, concepts and troubleshooting, in six formats: multiple choice, enumeration, identification, typing, matching and short answer. Labs 2–6 are covered. The Lab 1, 7 and 8 worksheets haven't been provided yet.</p>
       <div class="grid">${LABS.map(labCard).join("")}</div>`;
   }
 
   function viewModules() {
     return `<h1>Modules</h1>
-      <p class="muted">Module quizzes pull the lab questions mapped to each module's topics. Modules 5 and 6 appear once their materials are added.</p>
+      <p class="muted">Each module has study notes condensed from its handout, plus questions from the handout and from the labs mapped to it. The Module 1 handout hasn't been provided, so Module 1 covers only the Module 1 tools the labs use.</p>
       <div class="grid">${MODULES.map(moduleCard).join("")}</div>`;
   }
 
@@ -269,6 +273,7 @@
   function viewLab(id, tab) {
     const l = labById[id];
     if (!l) return viewNotFound();
+    if (l.handout) return viewModule(l.module, tab);
     const qs = byLab(id);
     const m = Store.mastery(qs);
     const wrong = Store.get().wrong.filter((w) => w.startsWith(id + "-")).length;
@@ -310,7 +315,7 @@
       </div>`;
   }
 
-  function viewModule(n) {
+  function viewModule(n, tab) {
     const mod = MODULES.find((x) => x.id === n);
     if (!mod) return viewNotFound();
     if (!mod.available) {
@@ -319,12 +324,25 @@
     }
     const qs = byModule(n);
     const m = Store.mastery(qs);
-    const labs = [...new Set(qs.map((q) => q.lab))].sort();
-    return `
+    const srcs = [...new Set(qs.map((q) => q.lab))].sort((a, b) => (labById[b].handout ? 1 : 0) - (labById[a].handout ? 1 : 0) || a.localeCompare(b));
+    const hasNotes = !!mod.notes;
+    const header = `
       <a class="back" href="#/modules">← All modules</a>
-      <p class="eyebrow">${esc(mod.title)}</p>
+      <p class="eyebrow">${esc(mod.title)}${mod.weeks ? ` · ${esc(mod.weeks)}` : ""}${mod.labs ? ` · ${esc(mod.labs)}` : ""}</p>
       <h1>${esc(mod.subtitle)}</h1>
       <p class="muted">${esc(mod.note)}</p>
+      ${hasNotes ? `<div class="tabs" role="tablist">
+        <a role="tab" href="#/module/${n}" class="${tab !== "notes" ? "active" : ""}">Practice</a>
+        <a role="tab" href="#/module/${n}/notes" class="${tab === "notes" ? "active" : ""}">Study notes</a>
+      </div>` : ""}`;
+
+    if (tab === "notes" && hasNotes) {
+      return `${header}<article class="notes">${mod.notes}</article>
+        <div class="actions"><button class="btn primary" data-act="mod-all" data-mod="${n}">Practise all ${qs.length} questions</button>
+        ${labById["mod" + n] ? `<button class="btn" data-act="lab-all" data-lab="mod${n}">Handout questions only (${byLab("mod" + n).length})</button>` : ""}</div>`;
+    }
+
+    return `${header}
       <div class="stats">
         <div class="stat"><span class="num">${qs.length}</span><span>questions</span></div>
         <div class="stat"><span class="num">${m.seen}</span><span>attempted</span></div>
@@ -333,8 +351,10 @@
       <div class="actions">
         <button class="btn primary" data-act="mod-all" data-mod="${n}">Practise all (${qs.length})</button>
         <button class="btn" data-act="mod-quick" data-mod="${n}">Quick 20 (mixed formats)</button>
+        ${labById["mod" + n] ? `<button class="btn" data-act="lab-all" data-lab="mod${n}">Handout questions only (${byLab("mod" + n).length})</button>` : ""}
+        ${hasNotes ? `<a class="btn ghost" href="#/module/${n}/notes">Read study notes</a>` : ""}
       </div>
-      <p class="small muted">Drawn from: ${labs.map((id) => `<a href="#/lab/${id}">${labName(id)}</a>`).join(", ")}</p>
+      <p class="small muted">Drawn from: ${srcs.map((id) => labById[id].handout ? `the ${esc(mod.title)} handout (${byLab(id).length})` : `<a href="#/lab/${id}">${labName(id)}</a> (${qs.filter((q) => q.lab === id).length})`).join(", ")}</p>
       <div class="two-col">
         <div><h2 class="section-title">By question type</h2>
           <div class="cat-list">${typeRows(qs, "mod:" + n)}</div></div>
@@ -346,11 +366,12 @@
   function viewExamSetup() {
     return `
       <h1>Mock examination</h1>
-      <p class="muted">A full simulation across every lab and module, mixing all six question formats. Answers are hidden until you submit, there's a timer, and you can move between questions freely.</p>
+      <p class="muted">A full simulation across every lab and module handout, mixing all six question formats. Answers are hidden until you submit, there's a timer, and you can move between questions freely.</p>
       <form class="panel form" id="exam-form">
         <fieldset>
           <legend>Coverage</legend>
           ${LABS.map((l) => `<label class="check"><input type="checkbox" name="lab" value="${l.id}" checked> Lab ${l.num}: ${esc(l.title)} <span class="muted small">(${byLab(l.id).length})</span></label>`).join("")}
+          ${(window.HANDOUTS || []).map((h) => `<label class="check"><input type="checkbox" name="lab" value="${h.id}" checked> Module ${h.num} handout: ${esc(h.title)} <span class="muted small">(${byLab(h.id).length})</span></label>`).join("")}
         </fieldset>
         <fieldset>
           <legend>Question types</legend>
@@ -376,7 +397,7 @@
             </select>
           </label>
         </div>
-        <p class="small muted">Questions are spread evenly across the selected labs and question types, then shuffled. Typed, enumeration, matching and short answers are checked automatically when you submit.</p>
+        <p class="small muted">Questions are spread evenly across the selected labs, handouts and question types, then shuffled. Typed, enumeration, matching and short answers are checked automatically when you submit.</p>
         <button class="btn primary" type="submit">Begin exam</button>
       </form>`;
   }
@@ -388,24 +409,24 @@
       return `<h1>Mistakes</h1><div class="panel">No mistakes to review yet. Any question you get wrong lands here until you answer it correctly.</div>
         <div class="actions"><a class="btn primary" href="#/labs">Practise a lab</a></div>`;
     }
-    const groups = LABS.map((l) => ({ l, n: qs.filter((q) => q.lab === l.id).length })).filter((g) => g.n);
+    const groups = SOURCES.map((l) => ({ l, n: qs.filter((q) => q.lab === l.id).length })).filter((g) => g.n);
     return `<h1>Mistakes</h1>
       <p class="muted">${qs.length} question${qs.length === 1 ? "" : "s"} you last answered incorrectly. Answer one correctly and it leaves this list.</p>
       <div class="actions"><button class="btn primary" data-act="wrong-all">Practise all mistakes (${qs.length})</button></div>
-      <div class="cat-list">${groups.map((g) => `<div class="cat-row"><div class="cat-info"><strong>Lab ${g.l.num}</strong><span class="muted small">${esc(g.l.title)} · ${g.n} to fix</span></div>
+      <div class="cat-list">${groups.map((g) => `<div class="cat-row"><div class="cat-info"><strong>${labName(g.l.id)}</strong><span class="muted small">${esc(g.l.title)} · ${g.n} to fix</span></div>
         <button class="btn sm" data-act="lab-wrong" data-lab="${g.l.id}">Practise</button></div>`).join("")}</div>`;
   }
 
   function viewProgress() {
     const st = Store.get();
-    const rows = LABS.map((l) => {
+    const rows = SOURCES.map((l) => {
       const qs = byLab(l.id);
       const m = Store.mastery(qs);
       const cats = Object.keys(CATEGORIES).map((c) => {
         const sub = qs.filter((q) => q.cat === c);
         return sub.length ? Store.mastery(sub).pct : null;
       });
-      return `<tr><td><a href="#/lab/${l.id}">Lab ${l.num}</a></td><td>${m.seen}/${m.total}</td><td>${m.pct}%</td>
+      return `<tr><td><a href="${srcHref(l.id)}">${labName(l.id)}</a></td><td>${m.seen}/${m.total}</td><td>${m.pct}%</td>
         ${cats.map((p) => `<td class="heat" data-v="${p === null ? "" : Math.round(p / 25)}">${p === null ? "—" : p + "%"}</td>`).join("")}</tr>`;
     }).join("");
     const total = Store.mastery(ALL);
@@ -417,9 +438,9 @@
         <div class="stat"><span class="num">${st.history.length}</span><span>quizzes taken</span></div>
       </div>
       ${pctBar(total.pct, "Overall mastery")}
-      <h2 class="section-title">Mastery by lab and category</h2>
+      <h2 class="section-title">Mastery by lab, handout and category</h2>
       <div class="table-wrap"><table class="table heatmap">
-        <thead><tr><th>Lab</th><th>Seen</th><th>Mastered</th>${Object.values(CATEGORIES).map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+        <thead><tr><th>Source</th><th>Seen</th><th>Mastered</th>${Object.values(CATEGORIES).map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
         <tbody>${rows}</tbody></table></div>
       <h2 class="section-title">Mastery by question type</h2>
       <div class="cat-list">${typeRows(ALL, "all:")}</div>
@@ -657,7 +678,7 @@
     else if (a === "labs") html = viewLabs();
     else if (a === "lab") { html = viewLab(b, c); nav = "labs"; }
     else if (a === "modules") html = viewModules();
-    else if (a === "module") { html = viewModule(Number(b)); nav = "modules"; }
+    else if (a === "module") { html = viewModule(Number(b), c); nav = "modules"; }
     else if (a === "exam") html = viewExamSetup();
     else if (a === "mistakes") html = viewMistakes();
     else if (a === "progress") html = viewProgress();
@@ -759,12 +780,12 @@
         break;
       }
       case "quit": if (confirm("End this quiz now? Answered questions are already saved.")) finishSession(); break;
-      case "quick": startSession({ title: "Quick 20 · All labs, mixed formats", questions: mixedSample(ALL, 20), keepOrder: true }); break;
-      case "lab-all": { const id = t.dataset.lab; startSession({ title: `${labName(id)} · All questions`, questions: byLab(id), back: `#/lab/${id}` }); break; }
+      case "quick": startSession({ title: "Quick 20 · All labs and modules, mixed formats", questions: mixedSample(ALL, 20), keepOrder: true }); break;
+      case "lab-all": { const id = t.dataset.lab; startSession({ title: `${labName(id)} · All questions`, questions: byLab(id), back: srcHref(id) }); break; }
       case "lab-quick": { const id = t.dataset.lab; startSession({ title: `${labName(id)} · Quick 15`, questions: mixedSample(byLab(id), 15), back: `#/lab/${id}`, keepOrder: true }); break; }
       case "lab-wrong": {
         const id = t.dataset.lab, w = Store.get().wrong;
-        startSession({ title: `${labName(id)} · Mistakes`, questions: byLab(id).filter((q) => w.includes(q.id)), back: `#/lab/${id}` });
+        startSession({ title: `${labName(id)} · Mistakes`, questions: byLab(id).filter((q) => w.includes(q.id)), back: srcHref(id) });
         break;
       }
       case "wrong-all": { const w = Store.get().wrong; startSession({ title: "All mistakes", questions: ALL.filter((q) => w.includes(q.id)), back: "#/mistakes" }); break; }
@@ -775,9 +796,9 @@
         const [kind, val] = t.dataset.scope.split(":");
         const base = kind === "all" ? ALL : scopeQuestions(t.dataset.scope);
         const qs = act === "cat" ? base.filter((q) => q.cat === t.dataset.cat) : base.filter((q) => q.t === t.dataset.t);
-        const name = kind === "all" ? "All labs" : kind === "lab" ? labName(val) : `Module ${val}`;
+        const name = kind === "all" ? "Everything" : kind === "lab" ? labName(val) : `Module ${val}`;
         const label = act === "cat" ? CATEGORIES[t.dataset.cat] : typeName(t.dataset.t);
-        const back = kind === "all" ? "#/progress" : kind === "lab" ? `#/lab/${val}` : `#/module/${val}`;
+        const back = kind === "all" ? "#/progress" : kind === "lab" ? srcHref(val) : `#/module/${val}`;
         startSession({ title: `${name} · ${label}`, questions: qs, back });
         break;
       }
@@ -824,7 +845,7 @@
     const f = new FormData(e.target);
     const labs = f.getAll("lab");
     const types = f.getAll("qtype");
-    if (!labs.length) { alert("Select at least one lab."); return; }
+    if (!labs.length) { alert("Select at least one lab or module."); return; }
     if (!types.length) { alert("Select at least one question type."); return; }
     const count = Number(f.get("count"));
     const time = Number(f.get("time"));

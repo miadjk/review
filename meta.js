@@ -1,5 +1,5 @@
 /* Course metadata and study notes.
- * All content is taken from the ITP 141 laboratory worksheets (Labs 2–6). */
+ * Lab content is taken from the ITP 141 laboratory worksheets (Labs 2–6). */
 window.COURSE = {
   code: "ITP 141",
   title: "Systems Administration and Maintenance",
@@ -7,18 +7,7 @@ window.COURSE = {
   coverage: "Modules 1–6 (excluding Bash Intermediate) and all previous laboratory exercises",
 };
 
-window.MODULES = [
-  {
-    id: 1, title: "Module 1", subtitle: "Shell tools applied in the labs",
-    note: "Only the Module 1 tools the lab worksheets use: pipes, redirection, grep/awk/sed/tr, tee, strict mode, traps, cron syntax and permissions. Upload the Module 1 handout to extend this set.",
-    available: true,
-  },
-  { id: 2, title: "Module 2", subtitle: "Topic 8 · OS Maintenance, Updates & Service Management", note: "Built from Lab 2 and the Module 2 figures it cites (2.4, 2.6, 2.9).", available: true },
-  { id: 3, title: "Module 3", subtitle: "Topic 9 · Application Management & Server Application Deployment", note: "Built from Lab 3 and the Module 3 figures it cites (3.5, 3.7, 3.8, 3.10).", available: true },
-  { id: 4, title: "Module 4", subtitle: "Topics 10–12 · Identity, Storage & Backup, Security Hardening", note: "Built from Labs 4, 5 and 6 and the Module 4 figures they cite (4.1b–e, 4.2–4.2b, 4.3b–e).", available: true },
-  { id: 5, title: "Module 5", subtitle: "Materials not yet loaded", note: "The Module 5 handout hasn't been provided yet, so there are no questions. None are invented.", available: false },
-  { id: 6, title: "Module 6", subtitle: "Materials not yet loaded", note: "The Module 6 handout hasn't been provided yet, so there are no questions. None are invented.", available: false },
-];
+/* MODULES and HANDOUTS live in modules.js. */
 
 window.CATEGORIES = {
   roles: "Roles",

@@ -12,18 +12,21 @@ It is plain HTML, CSS and JavaScript, with no build step and no backend. Progres
   - **Matching**: pair commands with functions, roles with responsibilities, terms with definitions.
   - **Short answer**: a brief explanation, graded on the key points it covers. Feedback shows which points you covered and gives a model answer.
 - **Lab quizzes** for Laboratory Exercises 2–6. Each lab also has study notes covering the scenario, roles, procedure, key concepts and troubleshooting.
-- **Module quizzes**. The questions are grouped by the module topic each lab is built on.
-- Questions are 4-choice multiple choice with one correct answer. You get **instant feedback**, an explanation, and the source section of the lab.
+- **Module study guide** for Modules 2–6: study notes condensed from each module handout (key figures, tables, commands and Key Terms), under *Modules → Study notes*.
+- **Module quizzes** combine the handout questions with the lab questions mapped to that module. You can also practise the handout questions on their own.
+- In practice mode you get **instant feedback**, an explanation, and the source (lab step, or module figure and section).
 - **Shuffled** questions and choices on every attempt.
-- **Exam mode**: a timed, balanced sample across all labs, with a question palette and a full review after you submit.
+- **Exam mode**: a timed, balanced sample across all labs and module handouts, with a question palette and a full review after you submit.
 - **Mistakes**: practise only the questions you last answered wrong.
 - A **dashboard** and **progress** page with mastery per lab, module and category, plus your attempt history. Progress can be exported as JSON.
 - Black, white and gray design, responsive, with a dark mode. Keyboard: `1–4`/`A–D` to answer, `Enter`/`→` for the next question.
 
 ## Content sources
-Every question, answer and explanation is taken from the uploaded laboratory worksheets for **Labs 2, 3, 4, 5 and 6**, together with the module topics and figures those labs cite.
-- 389 questions in total: 288 multiple choice and 101 in the other five formats.
-- **Modules 5–6 and Lab 1** handouts were not available, so they are shown as *not yet loaded* rather than filled with invented questions.
+Every question, answer and explanation comes from the uploaded course materials. Each one cites its source.
+- **Lab worksheets 2–6**: 389 questions (288 multiple choice, 101 in the other formats).
+- **Module 2–6 handouts** (text, figures, Key Terms): 356 questions (218 multiple choice, 138 in the other formats).
+- 745 questions in total, with every format represented in every module.
+- The **Module 1 handout** and the **Lab 1, 7 and 8 worksheets** were not provided. Module 1 covers only the Module 1 tools the labs use, and nothing has been invented to fill the gaps. The *Bash Intermediate* topic is excluded from the exam, as announced.
 
 ## Run locally
 Open `index.html` directly in a browser. Or serve the folder:
@@ -47,9 +50,12 @@ index.html      app shell
 styles.css      monochrome theme (light/dark)
 registry.js     question registry: QB.add (multiple choice) and QB.addX (other formats)
 check.js        automatic answer checking for enumeration, identification, typing, matching, short answer
-meta.js         course, module, category and lab metadata + study notes
-q-lab2..6.js    multiple-choice banks
-x-lab2..6.js    enumeration / identification / typing / matching / short-answer banks
+meta.js         course, category and lab metadata + lab study notes
+modules.js      module titles + module study notes (from the handouts)
+q-lab2..6.js    lab multiple-choice banks
+x-lab2..6.js    lab enumeration / identification / typing / matching / short-answer banks
+q-mod2..6.js    module-handout multiple-choice banks
+x-mod2..6.js    module-handout banks in the other five formats
 store.js        localStorage progress store
 app.js          router, quiz/exam engine, dashboard, progress
 ```
@@ -65,4 +71,5 @@ Multiple-choice items go in a `q-*.js` file. Each item has this shape:
 - Categories: `roles`, `commands`, `functions`, `syntax`, `procedure`, `concepts`, `troubleshooting`.
 - Wrap inline code in `{{ }}` inside the question or the explanation.
 - Other formats go in an `x-*.js` file through `QB.addX(lab, module, items)`. The comment at the top of `registry.js` documents the fields for each format (`enum`, `ident`, `type`, `match`, `short`).
-- When a Module 5 or 6 handout becomes available, add `q-module5.js` / `x-module5.js` files, include them in `index.html`, and set `available: true` for that module in `meta.js`.
+- Handout questions use the source id `modN` (for example `QB.add("mod5", 5, [...])`). The ids are listed in `HANDOUTS` in `modules.js`.
+- When the Module 1 handout is available, add `q-mod1.js` / `x-mod1.js`, add `1` to the `HANDOUTS` list, add `notes` to Module 1 in `modules.js`, and include the files in `index.html`.
