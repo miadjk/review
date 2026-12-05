@@ -36,23 +36,59 @@
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   };
 
+  // ---------- question formats ----------
+  const typeName = (t) => QTYPES[t] || t;
+  const filled = (v) => String(v || "").trim().length > 0;
+
+  function buildItem(q) {
+    const it = { q, done: false, res: null, resp: "" };
+    if (q.t === "mc") { it.order = shuffle(q.choices.map((text, i) => ({ text, correct: i === 0 }))); it.picked = null; }
+    else if (q.t === "enum") it.resp = Array(q.need || q.items.length).fill("");
+    else if (q.t === "match") {
+      it.left = shuffle(q.pairs.map((_, i) => i));
+      it.rights = shuffle([...new Set(q.pairs.map((p) => p[1]))]);
+      it.resp = Array(q.pairs.length).fill("");
+    }
+    return it;
+  }
+
+  function answered(it) {
+    if (it.q.t === "mc") return it.picked !== null;
+    if (Array.isArray(it.resp)) return it.resp.some(filled);
+    return filled(it.resp);
+  }
+
+  function grade(it) {
+    const q = it.q;
+    let r;
+    switch (q.t) {
+      case "mc": r = { ok: it.picked !== null && it.order[it.picked].correct }; break;
+      case "enum": r = Check.enumerate(q, it.resp); break;
+      case "match": r = Check.match(q, it.resp); break;
+      case "ident": r = Check.ident(q, it.resp); break;
+      case "type": r = Check.typing(q, it.resp); break;
+      case "short": r = Check.short(q, it.resp); break;
+    }
+    it.res = r;
+    return r;
+  }
+
+  const isOk = (it) => !!(it.res && it.res.ok);
+
   // ---------- session ----------
   let session = null;
   let timerHandle = null;
 
   function buildItems(questions) {
-    return shuffle(questions).map((q) => {
-      const order = shuffle(q.choices.map((text, i) => ({ text, correct: i === 0 })));
-      return { q, order, picked: null };
-    });
+    return shuffle(questions).map(buildItem);
   }
 
-  function startSession({ title, questions, mode = "practice", timeLimitMin = 0, back = "#/" }) {
+  function startSession({ title, questions, mode = "practice", timeLimitMin = 0, back = "#/", keepOrder = false }) {
     if (!questions.length) return;
     clearInterval(timerHandle);
     session = {
       title, mode, back,
-      items: buildItems(questions),
+      items: keepOrder ? questions.map(buildItem) : buildItems(questions),
       idx: 0,
       startedAt: Date.now(),
       timeLimit: timeLimitMin * 60,
@@ -68,14 +104,11 @@
     clearInterval(timerHandle);
     session.finished = true;
     session.elapsed = Math.round((Date.now() - session.startedAt) / 1000);
-    // In exam mode, answers are recorded only on submit.
+    // In exam mode, answers are graded and recorded only on submit.
     if (session.mode === "exam") {
-      session.items.forEach((it) => {
-        if (it.picked !== null) Store.record(it.q.id, it.order[it.picked].correct);
-        else Store.record(it.q.id, false);
-      });
+      session.items.forEach((it) => { grade(it); it.done = true; Store.record(it.q.id, isOk(it)); });
     }
-    const score = session.items.filter((it) => it.picked !== null && it.order[it.picked].correct).length;
+    const score = session.items.filter(isOk).length;
     session.score = score;
     Store.addHistory({
       date: new Date().toISOString(),
@@ -87,6 +120,36 @@
     });
     if (location.hash === "#/results") render();
     else location.hash = "#/results";
+  }
+
+  /**
+   * Balanced sample: round-robin across labs, and within each lab round-robin across
+   * question formats, so every format shows up in quick quizzes and mock exams.
+   */
+  function mixedSample(questions, count, types) {
+    const allowed = types && types.length ? questions.filter((q) => types.includes(q.t)) : questions.slice();
+    const labs = [...new Set(allowed.map((q) => q.lab))];
+    const perLab = labs.map((lab) => {
+      const byType = Object.keys(QTYPES).map((t) => shuffle(allowed.filter((q) => q.lab === lab && q.t === t))).filter((p) => p.length);
+      const out = [];
+      let i = 0;
+      while (byType.some((p) => p.length)) {
+        const p = byType[i % byType.length];
+        if (p.length) out.push(p.pop());
+        i++;
+      }
+      return out;
+    });
+    const total = allowed.length;
+    const want = !count || count >= total ? total : count;
+    const out = [];
+    let i = 0;
+    while (out.length < want) {
+      const p = perLab[i % perLab.length];
+      if (p.length) out.push(p.shift());
+      i++;
+    }
+    return shuffle(out);
   }
 
   // ---------- views ----------
@@ -116,6 +179,8 @@
         <div class="stat"><span class="num">${m.pct}%</span><span>mastered</span></div>
         <div class="stat"><span class="num">${wrong}</span><span>to re-practise</span></div>
       </section>
+
+      <p class="formats">${Object.entries(QTYPES).map(([t, label]) => `<button class="pill ghost" data-act="qtype" data-scope="all:" data-t="${t}" title="Practise ${esc(label)} questions">${esc(label)} · ${ALL.filter((q) => q.t === t).length}</button>`).join("")}</p>
 
       <section class="actions">
         <a class="btn primary" href="#/exam">Start mock exam</a>
@@ -179,7 +244,7 @@
 
   function viewLabs() {
     return `<h1>Laboratory exercises</h1>
-      <p class="muted">Each lab has questions on roles, commands, command functions, syntax, procedure, concepts and troubleshooting. Labs 2–6 are covered. The Lab 1 worksheets haven't been provided yet.</p>
+      <p class="muted">Each lab has questions on roles, commands, command functions, syntax, procedure, concepts and troubleshooting, in six formats: multiple choice, enumeration, identification, typing, matching and short answer. Labs 2–6 are covered. The Lab 1 worksheets haven't been provided yet.</p>
       <div class="grid">${LABS.map(labCard).join("")}</div>`;
   }
 
@@ -233,12 +298,16 @@
       </div>
       <div class="actions">
         <button class="btn primary" data-act="lab-all" data-lab="${id}">Practise all (${qs.length})</button>
-        <button class="btn" data-act="lab-quick" data-lab="${id}">Quick 15</button>
+        <button class="btn" data-act="lab-quick" data-lab="${id}">Quick 15 (mixed formats)</button>
         ${wrong ? `<button class="btn" data-act="lab-wrong" data-lab="${id}">Retry my mistakes (${wrong})</button>` : ""}
         <a class="btn ghost" href="#/lab/${id}/notes">Read study notes</a>
       </div>
-      <h2 class="section-title">By category</h2>
-      <div class="cat-list">${categoryRows(qs, "lab:" + id)}</div>`;
+      <div class="two-col">
+        <div><h2 class="section-title">By question type</h2>
+          <div class="cat-list">${typeRows(qs, "lab:" + id)}</div></div>
+        <div><h2 class="section-title">By category</h2>
+          <div class="cat-list">${categoryRows(qs, "lab:" + id)}</div></div>
+      </div>`;
   }
 
   function viewModule(n) {
@@ -263,21 +332,29 @@
       </div>
       <div class="actions">
         <button class="btn primary" data-act="mod-all" data-mod="${n}">Practise all (${qs.length})</button>
-        <button class="btn" data-act="mod-quick" data-mod="${n}">Quick 20</button>
+        <button class="btn" data-act="mod-quick" data-mod="${n}">Quick 20 (mixed formats)</button>
       </div>
       <p class="small muted">Drawn from: ${labs.map((id) => `<a href="#/lab/${id}">${labName(id)}</a>`).join(", ")}</p>
-      <h2 class="section-title">By category</h2>
-      <div class="cat-list">${categoryRows(qs, "mod:" + n)}</div>`;
+      <div class="two-col">
+        <div><h2 class="section-title">By question type</h2>
+          <div class="cat-list">${typeRows(qs, "mod:" + n)}</div></div>
+        <div><h2 class="section-title">By category</h2>
+          <div class="cat-list">${categoryRows(qs, "mod:" + n)}</div></div>
+      </div>`;
   }
 
   function viewExamSetup() {
     return `
       <h1>Mock examination</h1>
-      <p class="muted">A full simulation across every lab and module question. Answers are hidden until you submit, there's a timer, and you can move between questions freely.</p>
+      <p class="muted">A full simulation across every lab and module, mixing all six question formats. Answers are hidden until you submit, there's a timer, and you can move between questions freely.</p>
       <form class="panel form" id="exam-form">
         <fieldset>
           <legend>Coverage</legend>
           ${LABS.map((l) => `<label class="check"><input type="checkbox" name="lab" value="${l.id}" checked> Lab ${l.num}: ${esc(l.title)} <span class="muted small">(${byLab(l.id).length})</span></label>`).join("")}
+        </fieldset>
+        <fieldset>
+          <legend>Question types</legend>
+          <div class="check-grid">${Object.entries(QTYPES).map(([t, label]) => `<label class="check"><input type="checkbox" name="qtype" value="${t}" checked> ${esc(label)} <span class="muted small">(${ALL.filter((q) => q.t === t).length})</span></label>`).join("")}</div>
         </fieldset>
         <div class="row">
           <label>Number of questions
@@ -299,7 +376,7 @@
             </select>
           </label>
         </div>
-        <p class="small muted">Questions are spread evenly across the selected labs, then shuffled along with their answer choices.</p>
+        <p class="small muted">Questions are spread evenly across the selected labs and question types, then shuffled. Typed, enumeration, matching and short answers are checked automatically when you submit.</p>
         <button class="btn primary" type="submit">Begin exam</button>
       </form>`;
   }
@@ -344,6 +421,8 @@
       <div class="table-wrap"><table class="table heatmap">
         <thead><tr><th>Lab</th><th>Seen</th><th>Mastered</th>${Object.values(CATEGORIES).map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
         <tbody>${rows}</tbody></table></div>
+      <h2 class="section-title">Mastery by question type</h2>
+      <div class="cat-list">${typeRows(ALL, "all:")}</div>
       <h2 class="section-title">Quiz history</h2>
       ${st.history.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Quiz</th><th>Mode</th><th>Score</th><th>When</th></tr></thead>
         <tbody>${st.history.map(historyRow).join("")}</tbody></table></div>` : `<p class="muted">No quizzes taken yet.</p>`}
@@ -355,53 +434,136 @@
   }
 
   // ----- quiz -----
+  const markOf = (ok) => (ok ? '<span class="mark" aria-label="correct">✓</span>' : '<span class="mark" aria-label="incorrect">✗</span>');
+
+  /** The input area for the current item. `reveal` shows the graded state. */
+  function answerArea(it, reveal, exam) {
+    const q = it.q;
+    const dis = reveal ? "disabled" : "";
+    switch (q.t) {
+      case "mc":
+        return `<div class="choices">${it.order.map((c, i) => {
+          let cls = "choice";
+          if (exam && it.picked === i) cls += " selected";
+          if (reveal) {
+            if (c.correct) cls += " correct";
+            else if (it.picked === i) cls += " wrong";
+            else cls += " dim";
+          }
+          return `<button class="${cls}" data-act="pick" data-i="${i}" ${dis}>
+            <span class="key">${"ABCD"[i]}</span><span class="txt">${esc(c.text)}</span>
+            ${reveal && c.correct ? markOf(true) : ""}${reveal && !c.correct && it.picked === i ? markOf(false) : ""}
+          </button>`;
+        }).join("")}</div>`;
+      case "ident":
+        return `<label class="answer-label" for="ans">Your answer</label>
+          <input id="ans" class="answer-input ${reveal ? (isOk(it) ? "is-ok" : "is-bad") : ""}" data-resp="text" value="${esc(it.resp)}" placeholder="Type the term, command or concept" autocomplete="off" autocapitalize="off" spellcheck="false" ${dis}>`;
+      case "type":
+        return `<label class="answer-label" for="ans">Type it exactly${q.ci ? " (not case-sensitive)" : " (case-sensitive)"}</label>
+          <div class="prompt-wrap"><span class="prompt" aria-hidden="true">${q.ci ? "PS&gt;" : "$"}</span>
+          <input id="ans" class="answer-input mono ${reveal ? (isOk(it) ? "is-ok" : "is-bad") : ""}" data-resp="text" value="${esc(it.resp)}" placeholder="command" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${dis}></div>`;
+      case "short":
+        return `<label class="answer-label" for="ans">Your answer (a few sentences)</label>
+          <textarea id="ans" class="answer-input" data-resp="text" rows="4" placeholder="Explain in your own words" ${dis}>${esc(it.resp)}</textarea>
+          ${reveal ? "" : `<p class="small muted">Checked for the key points; wording can vary. Ctrl+Enter to check.</p>`}`;
+      case "enum": {
+        const hits = reveal && it.res ? it.res.hits : [];
+        return `<p class="answer-label">${q.ordered ? "In order" : "Any order"} · ${it.resp.length} answer${it.resp.length === 1 ? "" : "s"}</p>
+          <ol class="enum-list">${it.resp.map((v, i) => `<li>
+            <input class="answer-input ${reveal ? (hits[i] >= 0 ? "is-ok" : "is-bad") : ""}" data-resp="enum" data-i="${i}" value="${esc(v)}" aria-label="Answer ${i + 1}" autocomplete="off" autocapitalize="off" spellcheck="false" ${dis}>
+            ${reveal ? markOf(hits[i] >= 0) : ""}</li>`).join("")}</ol>`;
+      }
+      case "match": {
+        const rows = reveal && it.res ? it.res.rows : [];
+        return `<p class="answer-label">Choose the match for each item</p>
+          <div class="match-list">${it.left.map((pi) => `<div class="match-row ${reveal ? (rows[pi] ? "is-ok" : "is-bad") : ""}">
+            <div class="match-left">${fmt(q.pairs[pi][0])}</div>
+            <select data-resp="match" data-i="${pi}" aria-label="Match for ${esc(q.pairs[pi][0])}" ${dis}>
+              <option value="">Choose…</option>
+              ${it.rights.map((r) => `<option ${it.resp[pi] === r ? "selected" : ""}>${esc(r)}</option>`).join("")}
+            </select>
+            ${reveal ? markOf(rows[pi]) : ""}</div>`).join("")}</div>`;
+      }
+    }
+    return "";
+  }
+
+  /** What the correct answer is, plus any partial-credit detail. */
+  function solutionHtml(it) {
+    const q = it.q, r = it.res || {};
+    switch (q.t) {
+      case "mc": return `<p><strong>Answer:</strong> ${esc(it.order.find((c) => c.correct).text)}</p>`;
+      case "ident": {
+        const also = q.a.slice(1, 4);
+        return `<p><strong>Answer:</strong> ${esc(q.a[0])}${also.length ? ` <span class="muted small">(also accepted: ${also.map(esc).join(", ")})</span>` : ""}</p>`;
+      }
+      case "type": return `${r.hint ? `<p class="hint">${esc(r.hint)}</p>` : ""}<p><strong>Answer:</strong></p><pre><code>${esc(q.a[0])}</code></pre>${q.a.length > 1 ? `<p class="small muted">Also accepted: ${q.a.slice(1).map((x) => `<code>${esc(x)}</code>`).join(" ")}</p>` : ""}`;
+      case "enum": {
+        const got = new Set((r.hits || []).filter((h) => h >= 0));
+        return `<p><strong>${r.count || 0} of ${r.need} required</strong>${q.ordered ? " (order matters)" : ""}:</p>
+          <ol class="key-list">${q.items.map((g, i) => `<li class="${got.has(i) ? "hit" : "miss"}">${got.has(i) ? "✓" : "○"} ${esc(g[0])}</li>`).join("")}</ol>`;
+      }
+      case "match": return `<p><strong>${r.count || 0} of ${q.pairs.length} pairs correct:</strong></p>
+          <ul class="key-list">${q.pairs.map((p, i) => `<li class="${r.rows && r.rows[i] ? "hit" : "miss"}">${r.rows && r.rows[i] ? "✓" : "○"} ${fmt(p[0])} → ${esc(p[1])}</li>`).join("")}</ul>`;
+      case "short": return `<p><strong>Key points: ${r.count || 0} of ${q.keys.length} covered</strong> (${r.need} needed)</p>
+          <ul class="key-list">${q.keys.map((k, i) => `<li class="${r.hits && r.hits[i] ? "hit" : "miss"}">${r.hits && r.hits[i] ? "✓" : "○"} ${esc(k.k)}</li>`).join("")}</ul>
+          <p><strong>Model answer:</strong> ${esc(q.model)}</p>`;
+    }
+    return "";
+  }
+
+  function verdictLabel(it) {
+    if (isOk(it)) return "Correct.";
+    const r = it.res || {};
+    if (["enum", "match", "short"].includes(it.q.t) && r.count > 0) return "Partially correct.";
+    return answered(it) ? "Incorrect." : "No answer.";
+  }
+
+  function yourAnswerText(it) {
+    const q = it.q;
+    if (!answered(it)) return "(no answer)";
+    if (q.t === "mc") return it.order[it.picked].text;
+    if (q.t === "enum") return it.resp.filter(filled).join(" · ");
+    if (q.t === "match") return q.pairs.map((p, i) => `${p[0].replace(/\{\{|\}\}/g, "")} → ${it.resp[i] || "—"}`).join(" · ");
+    return it.resp;
+  }
+
   function viewQuiz() {
     if (!session) return `<div class="panel">No active quiz. <a href="#/">Go to dashboard</a></div>`;
     if (session.finished) { location.hash = "#/results"; return ""; }
     const it = session.items[session.idx];
     const n = session.items.length;
     const exam = session.mode === "exam";
-    const answered = it.picked !== null;
-    const reveal = !exam && answered;
-    const answeredCount = session.items.filter((x) => x.picked !== null).length;
-    const correctSoFar = session.items.filter((x) => x.picked !== null && x.order[x.picked].correct).length;
+    const reveal = !exam && it.done;
+    const answeredCount = session.items.filter(exam ? answered : (x) => x.done).length;
+    const correctSoFar = session.items.filter((x) => x.done && isOk(x)).length;
+    const isMc = it.q.t === "mc";
 
-    const choices = it.order.map((c, i) => {
-      let cls = "choice";
-      if (exam && it.picked === i) cls += " selected";
-      if (reveal) {
-        if (c.correct) cls += " correct";
-        else if (it.picked === i) cls += " wrong";
-        else cls += " dim";
-      }
-      return `<button class="${cls}" data-act="pick" data-i="${i}" ${reveal ? "disabled" : ""}>
-        <span class="key">${"ABCD"[i]}</span><span class="txt">${esc(c.text)}</span>
-        ${reveal && c.correct ? '<span class="mark" aria-label="correct">✓</span>' : ""}
-        ${reveal && !c.correct && it.picked === i ? '<span class="mark" aria-label="incorrect">✗</span>' : ""}
-      </button>`;
-    }).join("");
-
-    const correct = reveal && it.order[it.picked].correct;
     const feedback = reveal ? `
-      <div class="feedback ${correct ? "ok" : "bad"}" role="status">
-        <strong>${correct ? "Correct." : "Incorrect."}</strong>
-        ${correct ? "" : `<span>The answer is: <em>${esc(it.order.find((c) => c.correct).text)}</em></span>`}
+      <div class="feedback ${isOk(it) ? "ok" : "bad"}" role="status">
+        <strong>${verdictLabel(it)}</strong>
+        ${isOk(it) && isMc ? "" : solutionHtml(it)}
         <p>${fmt(it.q.exp)}</p>
         <p class="src">Source: ${esc(it.q.src)}</p>
       </div>` : "";
 
     const palette = exam ? `<div class="palette" aria-label="Question navigator">${session.items.map((x, i) =>
-      `<button class="${i === session.idx ? "cur" : ""} ${x.picked !== null ? "done" : ""}" data-act="goto" data-i="${i}">${i + 1}</button>`).join("")}</div>` : "";
+      `<button class="${i === session.idx ? "cur" : ""} ${answered(x) ? "done" : ""}" data-act="goto" data-i="${i}" title="${esc(typeName(x.q.t))}">${i + 1}</button>`).join("")}</div>` : "";
+
+    let practiceAction;
+    if (it.done) practiceAction = `<button class="btn primary" data-act="next">${session.idx < n - 1 ? "Next question →" : "See results"}</button>`;
+    else if (isMc) practiceAction = `<span class="muted small">Choose an answer (keys 1–4 or A–D)</span>`;
+    else practiceAction = `<span class="btn-group"><button class="btn ghost" data-act="reveal">Show answer</button><button class="btn primary" data-act="check">Check answer</button></span>`;
 
     const nav = exam ? `
       <div class="quiz-nav">
         <button class="btn" data-act="prev" ${session.idx === 0 ? "disabled" : ""}>← Previous</button>
         ${session.idx < n - 1 ? `<button class="btn primary" data-act="next">Next →</button>` : ""}
-        <button class="btn ${session.idx === n - 1 ? "primary" : ""}" data-act="submit">Submit exam (${answeredCount}/${n})</button>
+        <button class="btn ${session.idx === n - 1 ? "primary" : ""}" data-act="submit" id="submit-btn">Submit exam (${answeredCount}/${n})</button>
       </div>` : `
       <div class="quiz-nav">
         <button class="btn ghost" data-act="quit">End quiz</button>
-        ${answered ? `<button class="btn primary" data-act="next">${session.idx < n - 1 ? "Next question →" : "See results"}</button>` : `<span class="muted small">Choose an answer (keys 1–4 or A–D)</span>`}
+        ${practiceAction}
       </div>`;
 
     return `
@@ -411,39 +573,45 @@
             <p class="small muted">Question ${session.idx + 1} of ${n}${exam ? "" : ` · Score ${correctSoFar}/${answeredCount}`}</p></div>
           ${session.timeLimit ? `<div class="timer" id="timer">${fmtTime(Math.max(0, session.timeLimit - Math.round((Date.now() - session.startedAt) / 1000)))}</div>` : ""}
         </div>
-        ${pctBar(Math.round(((session.idx + (answered ? 1 : 0)) / n) * 100), "Quiz progress")}
-        <div class="q-meta"><span class="pill">${labName(it.q.lab)}</span><span class="pill ghost">${esc(CATEGORIES[it.q.cat])}</span></div>
+        ${pctBar(Math.round(((session.idx + (it.done ? 1 : 0)) / n) * 100), "Quiz progress")}
+        <div class="q-meta"><span class="pill">${typeName(it.q.t)}</span><span class="pill ghost">${labName(it.q.lab)}</span><span class="pill ghost">${esc(CATEGORIES[it.q.cat])}</span></div>
         <h2 class="question">${fmt(it.q.q)}</h2>
-        <div class="choices">${choices}</div>
+        ${answerArea(it, reveal, exam)}
         ${feedback}
         ${nav}
         ${palette}
       </div>`;
   }
 
+  function breakdown(items, keyFn, labelFn) {
+    const g = {};
+    items.forEach((it) => {
+      const k = keyFn(it);
+      g[k] = g[k] || { t: 0, ok: 0 };
+      g[k].t++;
+      if (isOk(it)) g[k].ok++;
+    });
+    return Object.entries(g).map(([k, v]) => {
+      const p = Math.round((v.ok / v.t) * 100);
+      return `<div class="cat-row"><div class="cat-info"><strong>${esc(labelFn(k))}</strong><span class="muted small">${v.ok}/${v.t} correct</span>${pctBar(p, labelFn(k))}</div></div>`;
+    }).join("");
+  }
+
   function viewResults() {
     if (!session || !session.finished) return `<div class="panel">No results yet. <a href="#/">Go to dashboard</a></div>`;
     const n = session.items.length;
     const pct = Math.round((session.score / n) * 100);
-    const wrongItems = session.items.filter((it) => it.picked === null || !it.order[it.picked].correct);
-    const cats = {};
-    session.items.forEach((it) => {
-      const c = it.q.cat;
-      cats[c] = cats[c] || { t: 0, ok: 0 };
-      cats[c].t++;
-      if (it.picked !== null && it.order[it.picked].correct) cats[c].ok++;
-    });
+    const wrongItems = session.items.filter((it) => !isOk(it));
     const verdict = pct >= 90 ? "Excellent, you're exam-ready on this set." : pct >= 75 ? "Good work. Review the misses below." : pct >= 50 ? "Getting there. Re-read the study notes and retry your mistakes." : "Start with the study notes, then retry.";
 
     const review = session.items.map((it, i) => {
-      const ok = it.picked !== null && it.order[it.picked].correct;
-      const your = it.picked === null ? "(no answer)" : it.order[it.picked].text;
-      const right = it.order.find((c) => c.correct).text;
+      const ok = isOk(it);
       return `<details class="review ${ok ? "ok" : "bad"}" ${ok ? "" : "open"}>
-        <summary><span class="mark">${ok ? "✓" : "✗"}</span> ${i + 1}. ${fmt(it.q.q)}</summary>
+        <summary><span class="mark">${ok ? "✓" : "✗"}</span> ${i + 1}. <span class="pill ghost tiny">${typeName(it.q.t)}</span> ${fmt(it.q.q)}</summary>
         <div class="review-body">
-          ${ok ? "" : `<p><strong>Your answer:</strong> ${esc(your)}</p>`}
-          <p><strong>Correct answer:</strong> ${esc(right)}</p>
+          ${ok && it.q.t === "mc" ? "" : `<p><strong>Your answer:</strong> ${esc(yourAnswerText(it))}</p>`}
+          ${it.res ? `<p><strong>${verdictLabel(it)}</strong></p>` : ""}
+          ${solutionHtml(it)}
           <p>${fmt(it.q.exp)}</p>
           <p class="src">${labName(it.q.lab)} · ${esc(CATEGORIES[it.q.cat])} · ${esc(it.q.src)}</p>
         </div></details>`;
@@ -464,11 +632,12 @@
         ${wrongItems.length ? `<button class="btn" data-act="retry-wrong">Retry the ${wrongItems.length} missed</button>` : ""}
         <a class="btn ghost" href="${session.back}">Back</a>
       </div>
-      <h2 class="section-title">By category</h2>
-      <div class="cat-list">${Object.entries(cats).map(([c, v]) => {
-        const p = Math.round((v.ok / v.t) * 100);
-        return `<div class="cat-row"><div class="cat-info"><strong>${esc(CATEGORIES[c])}</strong><span class="muted small">${v.ok}/${v.t} correct</span>${pctBar(p, CATEGORIES[c])}</div></div>`;
-      }).join("")}</div>
+      <div class="two-col">
+        <div><h2 class="section-title">By question type</h2>
+          <div class="cat-list">${breakdown(session.items, (it) => it.q.t, typeName)}</div></div>
+        <div><h2 class="section-title">By category</h2>
+          <div class="cat-list">${breakdown(session.items, (it) => it.q.cat, (c) => CATEGORIES[c])}</div></div>
+      </div>
       <h2 class="section-title">Answer review</h2>
       <div class="review-list">${review}</div>`;
   }
@@ -526,10 +695,25 @@
   function pickAnswer(i) {
     if (!session || session.finished) return;
     const it = session.items[session.idx];
+    if (it.q.t !== "mc" || i >= it.order.length) return;
     if (session.mode === "exam") { it.picked = i; render(); return; }
-    if (it.picked !== null) return;
+    if (it.done) return;
     it.picked = i;
-    Store.record(it.q.id, it.order[i].correct);
+    submitCurrent();
+  }
+
+  /** Practice mode: grade the current item, record it and show feedback. */
+  function submitCurrent(giveUp) {
+    const it = session.items[session.idx];
+    if (it.done) return;
+    if (!giveUp && !answered(it)) {
+      const el = document.querySelector("[data-resp]");
+      if (el) { el.focus(); el.classList.add("shake"); setTimeout(() => el.classList.remove("shake"), 400); }
+      return;
+    }
+    grade(it);
+    it.done = true;
+    Store.record(it.q.id, isOk(it));
     render();
     const fb = document.querySelector(".feedback");
     if (fb) fb.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -537,23 +721,25 @@
 
   function next() {
     if (!session) return;
-    if (session.idx < session.items.length - 1) { session.idx++; render(); window.scrollTo(0, 0); }
+    if (session.idx < session.items.length - 1) { session.idx++; render(); window.scrollTo(0, 0); focusAnswer(); }
     else if (session.mode !== "exam") finishSession();
   }
 
-  function examSample(labIds, count) {
-    const pools = labIds.map((id) => shuffle(byLab(id)));
-    const total = pools.reduce((s, p) => s + p.length, 0);
-    if (!count || count >= total) return pools.flat();
-    // Round-robin across labs for balanced coverage.
-    const out = [];
-    let i = 0;
-    while (out.length < count) {
-      const p = pools[i % pools.length];
-      if (p.length) out.push(p.pop());
-      i++;
-    }
-    return out;
+  function focusAnswer() {
+    const el = document.querySelector("input[data-resp]:not(:disabled), textarea[data-resp]:not(:disabled)");
+    if (el && window.matchMedia("(min-width: 760px)").matches) el.focus();
+  }
+
+  function typeRows(qs, scope) {
+    return Object.entries(QTYPES).map(([t, label]) => {
+      const sub = qs.filter((q) => q.t === t);
+      if (!sub.length) return "";
+      const m = Store.mastery(sub);
+      return `<div class="cat-row">
+        <div class="cat-info"><strong>${esc(label)}</strong><span class="muted small">${sub.length} questions · ${m.pct}% mastered</span>${pctBar(m.pct, label)}</div>
+        <button class="btn sm" data-act="qtype" data-scope="${scope}" data-t="${t}">Practise</button>
+      </div>`;
+    }).join("");
   }
 
   document.addEventListener("click", (e) => {
@@ -562,18 +748,20 @@
     const act = t.dataset.act;
     switch (act) {
       case "pick": pickAnswer(Number(t.dataset.i)); break;
+      case "check": submitCurrent(false); break;
+      case "reveal": submitCurrent(true); break;
       case "next": next(); break;
       case "prev": if (session.idx > 0) { session.idx--; render(); } break;
       case "goto": session.idx = Number(t.dataset.i); render(); break;
       case "submit": {
-        const un = session.items.filter((x) => x.picked === null).length;
+        const un = session.items.filter((x) => !answered(x)).length;
         if (!un || confirm(`${un} question(s) unanswered. Submit anyway?`)) finishSession();
         break;
       }
       case "quit": if (confirm("End this quiz now? Answered questions are already saved.")) finishSession(); break;
-      case "quick": startSession({ title: "Quick 20 · All labs", questions: shuffle(ALL).slice(0, 20) }); break;
+      case "quick": startSession({ title: "Quick 20 · All labs, mixed formats", questions: mixedSample(ALL, 20), keepOrder: true }); break;
       case "lab-all": { const id = t.dataset.lab; startSession({ title: `${labName(id)} · All questions`, questions: byLab(id), back: `#/lab/${id}` }); break; }
-      case "lab-quick": { const id = t.dataset.lab; startSession({ title: `${labName(id)} · Quick 15`, questions: shuffle(byLab(id)).slice(0, 15), back: `#/lab/${id}` }); break; }
+      case "lab-quick": { const id = t.dataset.lab; startSession({ title: `${labName(id)} · Quick 15`, questions: mixedSample(byLab(id), 15), back: `#/lab/${id}`, keepOrder: true }); break; }
       case "lab-wrong": {
         const id = t.dataset.lab, w = Store.get().wrong;
         startSession({ title: `${labName(id)} · Mistakes`, questions: byLab(id).filter((q) => w.includes(q.id)), back: `#/lab/${id}` });
@@ -581,17 +769,21 @@
       }
       case "wrong-all": { const w = Store.get().wrong; startSession({ title: "All mistakes", questions: ALL.filter((q) => w.includes(q.id)), back: "#/mistakes" }); break; }
       case "mod-all": { const n = Number(t.dataset.mod); startSession({ title: `Module ${n} · All questions`, questions: byModule(n), back: `#/module/${n}` }); break; }
-      case "mod-quick": { const n = Number(t.dataset.mod); startSession({ title: `Module ${n} · Quick 20`, questions: shuffle(byModule(n)).slice(0, 20), back: `#/module/${n}` }); break; }
-      case "cat": {
-        const qs = scopeQuestions(t.dataset.scope).filter((q) => q.cat === t.dataset.cat);
+      case "mod-quick": { const n = Number(t.dataset.mod); startSession({ title: `Module ${n} · Quick 20`, questions: mixedSample(byModule(n), 20), back: `#/module/${n}`, keepOrder: true }); break; }
+      case "cat":
+      case "qtype": {
         const [kind, val] = t.dataset.scope.split(":");
-        const name = kind === "lab" ? labName(val) : `Module ${val}`;
-        startSession({ title: `${name} · ${CATEGORIES[t.dataset.cat]}`, questions: qs, back: kind === "lab" ? `#/lab/${val}` : `#/module/${val}` });
+        const base = kind === "all" ? ALL : scopeQuestions(t.dataset.scope);
+        const qs = act === "cat" ? base.filter((q) => q.cat === t.dataset.cat) : base.filter((q) => q.t === t.dataset.t);
+        const name = kind === "all" ? "All labs" : kind === "lab" ? labName(val) : `Module ${val}`;
+        const label = act === "cat" ? CATEGORIES[t.dataset.cat] : typeName(t.dataset.t);
+        const back = kind === "all" ? "#/progress" : kind === "lab" ? `#/lab/${val}` : `#/module/${val}`;
+        startSession({ title: `${name} · ${label}`, questions: qs, back });
         break;
       }
       case "retry": startSession({ title: session.title, questions: session.source, mode: session.mode, timeLimitMin: session.timeLimit / 60, back: session.back }); break;
       case "retry-wrong": {
-        const qs = session.items.filter((it) => it.picked === null || !it.order[it.picked].correct).map((it) => it.q);
+        const qs = session.items.filter((it) => !isOk(it)).map((it) => it.q);
         startSession({ title: `${session.title} · Missed`, questions: qs, back: session.back });
         break;
       }
@@ -608,28 +800,61 @@
     }
   });
 
+  // Keep typed answers in the session as the user types (no re-render, so focus stays put).
+  function syncResponse(e) {
+    const el = e.target;
+    if (!el.matches || !el.matches("[data-resp]") || !session || session.finished) return;
+    const it = session.items[session.idx];
+    const kind = el.dataset.resp;
+    if (kind === "text") it.resp = el.value;
+    else it.resp[Number(el.dataset.i)] = el.value;
+    if (session.mode === "exam") {
+      const cur = document.querySelector(".palette .cur");
+      if (cur) cur.classList.toggle("done", answered(it));
+      const btn = document.getElementById("submit-btn");
+      if (btn) btn.textContent = `Submit exam (${session.items.filter(answered).length}/${session.items.length})`;
+    }
+  }
+  document.addEventListener("input", syncResponse);
+  document.addEventListener("change", syncResponse);
+
   document.addEventListener("submit", (e) => {
     if (e.target.id !== "exam-form") return;
     e.preventDefault();
     const f = new FormData(e.target);
     const labs = f.getAll("lab");
+    const types = f.getAll("qtype");
     if (!labs.length) { alert("Select at least one lab."); return; }
+    if (!types.length) { alert("Select at least one question type."); return; }
     const count = Number(f.get("count"));
     const time = Number(f.get("time"));
-    const qs = examSample(labs, count);
-    startSession({ title: `Mock exam · ${qs.length} questions`, questions: qs, mode: "exam", timeLimitMin: time, back: "#/exam" });
+    const qs = mixedSample(ALL.filter((q) => labs.includes(q.lab)), count, types);
+    if (!qs.length) { alert("No questions match those choices."); return; }
+    startSession({ title: `Mock exam · ${qs.length} questions`, questions: qs, mode: "exam", timeLimitMin: time, back: "#/exam", keepOrder: true });
   });
 
   document.addEventListener("keydown", (e) => {
     if (location.hash !== "#/quiz" || !session || session.finished) return;
-    if (e.target.matches("input, select, textarea")) return;
+    const it = session.items[session.idx];
+    const exam = session.mode === "exam";
     const k = e.key.toLowerCase();
+    if (e.target.matches("input, textarea, select")) {
+      // Enter checks (practice) or moves on (exam). In a textarea, use Ctrl/Cmd+Enter.
+      const isArea = e.target.matches("textarea");
+      if (k === "enter" && (!isArea || e.ctrlKey || e.metaKey)) {
+        if (e.target.matches("select")) return;
+        e.preventDefault();
+        if (exam) next();
+        else if (!it.done) submitCurrent(false);
+        else next();
+      }
+      return;
+    }
     const map = { 1: 0, 2: 1, 3: 2, 4: 3, a: 0, b: 1, c: 2, d: 3 };
-    if (k in map) { pickAnswer(map[k]); e.preventDefault(); }
+    if (it.q.t === "mc" && k in map) { pickAnswer(map[k]); e.preventDefault(); }
     else if (k === "enter" || k === "arrowright") {
-      const it = session.items[session.idx];
-      if (session.mode === "exam" || it.picked !== null) { next(); e.preventDefault(); }
-    } else if (k === "arrowleft" && session.mode === "exam" && session.idx > 0) { session.idx--; render(); }
+      if (exam || it.done) { next(); e.preventDefault(); }
+    } else if (k === "arrowleft" && exam && session.idx > 0) { session.idx--; render(); }
   });
 
   // nav + theme
