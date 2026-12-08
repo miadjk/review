@@ -348,3 +348,7 @@ textarea.answer-input { resize: vertical; min-height: 110px; line-height: 1.5; }
   .rr-q { white-space: normal; }
   .result-hero { flex-direction: column; align-items: flex-start; }
 }
+
+/* True or False: two answers side by side */
+.choices.tf { flex-direction: row; }
+.choices.tf .choice { flex: 1; justify-content: center; }

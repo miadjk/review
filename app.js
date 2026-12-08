@@ -44,10 +44,12 @@
   // ---------- question formats ----------
   const typeName = (t) => QTYPES[t] || t;
   const filled = (v) => String(v || "").trim().length > 0;
+  const isChoice = (q) => q.t === "mc" || q.t === "tf";
 
   function buildItem(q) {
     const it = { q, done: false, res: null, resp: "" };
     if (q.t === "mc") { it.order = shuffle(q.choices.map((text, i) => ({ text, correct: i === 0 }))); it.picked = null; }
+    else if (q.t === "tf") { it.order = ["True", "False"].map((text) => ({ text, correct: text === q.choices[0] })); it.picked = null; }
     else if (q.t === "enum") it.resp = Array(q.need || q.items.length).fill("");
     else if (q.t === "match") {
       it.left = shuffle(q.pairs.map((_, i) => i));
@@ -58,7 +60,7 @@
   }
 
   function answered(it) {
-    if (it.q.t === "mc") return it.picked !== null;
+    if (isChoice(it.q)) return it.picked !== null;
     if (Array.isArray(it.resp)) return it.resp.some(filled);
     return filled(it.resp);
   }
@@ -67,7 +69,7 @@
     const q = it.q;
     let r;
     switch (q.t) {
-      case "mc": r = { ok: it.picked !== null && it.order[it.picked].correct }; break;
+      case "mc": case "tf": r = { ok: it.picked !== null && it.order[it.picked].correct }; break;
       case "enum": r = Check.enumerate(q, it.resp); break;
       case "match": r = Check.match(q, it.resp); break;
       case "ident": r = Check.ident(q, it.resp); break;
@@ -369,7 +371,7 @@
   function viewExamSetup() {
     return `
       <h1>Custom mock examination</h1>
-      <div class="panel final-callout"><strong>Preparing for December 10?</strong> Take the <a href="#/final">Final Mock Examination</a>: 80 items, 2 hours, Tests I–IV, covering Modules 1–6 and every lab. Use this page to build your own shorter practice exams.</div>
+      <div class="panel final-callout"><strong>Preparing for December 10?</strong> Take the <a href="#/final">Final Mock Examination</a>: 80 items, 2 hours, Multiple Choice (A–E), True or False and Matching Type, covering Modules 1–6 and every lab. Use this page to build your own shorter practice exams.</div>
       <p class="muted">A full simulation across every lab and module handout, mixing all six question formats. Answers are hidden until you submit, there's a timer, and you can move between questions freely.</p>
       <form class="panel form" id="exam-form">
         <fieldset>
@@ -466,8 +468,8 @@
     const q = it.q;
     const dis = reveal ? "disabled" : "";
     switch (q.t) {
-      case "mc":
-        return `<div class="choices">${it.order.map((c, i) => {
+      case "mc": case "tf":
+        return `<div class="choices ${q.t === "tf" ? "tf" : ""}">${it.order.map((c, i) => {
           let cls = "choice";
           if (exam && it.picked === i) cls += " selected";
           if (reveal) {
@@ -476,7 +478,7 @@
             else cls += " dim";
           }
           return `<button class="${cls}" data-act="pick" data-i="${i}" ${dis}>
-            <span class="key">${"ABCD"[i]}</span><span class="txt">${esc(c.text)}</span>
+            <span class="key">${"ABCDE"[i]}</span><span class="txt">${esc(c.text)}</span>
             ${reveal && c.correct ? markOf(true) : ""}${reveal && !c.correct && it.picked === i ? markOf(false) : ""}
           </button>`;
         }).join("")}</div>`;
@@ -517,7 +519,7 @@
   function solutionHtml(it) {
     const q = it.q, r = it.res || {};
     switch (q.t) {
-      case "mc": return `<p><strong>Answer:</strong> ${esc(it.order.find((c) => c.correct).text)}</p>`;
+      case "mc": case "tf": return `<p><strong>Answer:</strong> ${esc(it.order.find((c) => c.correct).text)}</p>`;
       case "ident": {
         const also = q.a.slice(1, 4);
         return `<p><strong>Answer:</strong> ${esc(q.a[0])}${also.length ? ` <span class="muted small">(also accepted: ${also.map(esc).join(", ")})</span>` : ""}</p>`;
@@ -547,7 +549,7 @@
   function yourAnswerText(it) {
     const q = it.q;
     if (!answered(it)) return "(no answer)";
-    if (q.t === "mc") return it.order[it.picked].text;
+    if (isChoice(q)) return it.order[it.picked].text;
     if (q.t === "enum") return it.resp.filter(filled).join(" · ");
     if (q.t === "match") return q.pairs.map((p, i) => `${p[0].replace(/\{\{|\}\}/g, "")} → ${it.resp[i] || "—"}`).join(" · ");
     return it.resp;
@@ -563,7 +565,7 @@
     const reveal = !exam && it.done;
     const answeredCount = session.items.filter(exam ? answered : (x) => x.done).length;
     const correctSoFar = session.items.filter((x) => x.done && isOk(x)).length;
-    const isMc = it.q.t === "mc";
+    const isMc = isChoice(it.q);
 
     const feedback = reveal ? `
       <div class="feedback ${isOk(it) ? "ok" : "bad"}" role="status">
@@ -636,7 +638,7 @@
       return `<details class="review ${ok ? "ok" : "bad"}" ${ok ? "" : "open"}>
         <summary><span class="mark">${ok ? "✓" : "✗"}</span> ${i + 1}. <span class="pill ghost tiny">${typeName(it.q.t)}</span> ${fmt(it.q.q)}</summary>
         <div class="review-body">
-          ${ok && it.q.t === "mc" ? "" : `<p><strong>Your answer:</strong> ${esc(yourAnswerText(it))}</p>`}
+          ${ok && isChoice(it.q) ? "" : `<p><strong>Your answer:</strong> ${esc(yourAnswerText(it))}</p>`}
           ${it.res ? `<p><strong>${verdictLabel(it)}</strong></p>` : ""}
           ${solutionHtml(it)}
           <p>${fmt(it.q.exp)}</p>
@@ -706,7 +708,7 @@
       <div class="stats">
         <div class="stat"><span class="num">${FINAL.total}</span><span>items</span></div>
         <div class="stat"><span class="num">${FINAL.minutes / 60} h</span><span>time limit</span></div>
-        <div class="stat"><span class="num">4</span><span>test types</span></div>
+        <div class="stat"><span class="num">${FINAL.tests.length}</span><span>test types</span></div>
         <div class="stat"><span class="num">10</span><span>sources</span></div>
       </div>
       <h2 class="section-title">Coverage</h2>
@@ -732,7 +734,7 @@
         <li>After submitting, you get your score, a performance summary, and the correct answer with an explanation for every item.</li>
       </ol>
       <form class="panel form" id="final-form">
-        <label class="check"><input type="checkbox" name="grouped" checked> Arrange the paper by test type (Test I to IV), like a printed exam. Items are shuffled inside each test. Untick to mix all types in random order.</label>
+        <label class="check"><input type="checkbox" name="grouped" checked> Arrange the paper by test type (Test I to III), like a printed exam. Items are shuffled inside each test. Untick to mix all types in random order.</label>
         <button class="btn primary" type="submit" ${inProgress ? "disabled" : ""}>Begin examination</button>
         ${inProgress ? `<p class="small muted">Finish or abandon the examination in progress first.</p>` : ""}
       </form>
@@ -1011,7 +1013,7 @@
   function pickAnswer(i) {
     if (!session || session.finished) return;
     const it = session.items[session.idx];
-    if (it.q.t !== "mc" || i >= it.order.length) return;
+    if (!isChoice(it.q) || i >= it.order.length) return;
     if (session.mode === "exam") { it.picked = i; render(); return; }
     if (it.done) return;
     it.picked = i;
@@ -1195,8 +1197,8 @@
       return;
     }
     if (session.final && k === "f") { it.flag = !it.flag; render(); e.preventDefault(); return; }
-    const map = { 1: 0, 2: 1, 3: 2, 4: 3, a: 0, b: 1, c: 2, d: 3 };
-    if (it.q.t === "mc" && k in map) { pickAnswer(map[k]); e.preventDefault(); }
+    const map = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, a: 0, b: 1, c: 2, d: 3, e: 4 };
+    if (isChoice(it.q) && k in map) { pickAnswer(map[k]); e.preventDefault(); }
     else if (k === "enter" || k === "arrowright") {
       if (exam || it.done) { next(); e.preventDefault(); }
     } else if (k === "arrowleft" && exam && session.idx > 0) { session.idx--; render(); }

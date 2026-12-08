@@ -4,8 +4,9 @@ A static, offline-capable reviewer for **ITP 141 Systems Administration and Main
 It is plain HTML, CSS and JavaScript, with no build step and no backend. Progress is stored in your browser (`localStorage`).
 
 ## Features
-- **Six question formats**, mixed together in quick quizzes and mock exams, and all checked automatically:
-  - **Multiple choice**: four options, one correct.
+- **Seven question formats**, mixed together in quick quizzes and mock exams, and all checked automatically:
+  - **Multiple choice**: five options (A to E), one correct.
+  - **True or False**: decide whether a statement from the materials is true or false.
   - **Enumeration**: list the required commands, steps, components or roles, in order where it matters. Wording variants and small typos are accepted.
   - **Identification**: name the term, command or concept from its description. Not case-sensitive, and small typos are tolerated.
   - **Typing**: type the exact command or syntax. Case-sensitive for Linux and not for PowerShell. Extra spaces and quote style are ignored. Hints point out a missing `sudo`, capitalization or word order.
@@ -16,7 +17,7 @@ It is plain HTML, CSS and JavaScript, with no build step and no backend. Progres
 - **Module quizzes** combine the handout questions with the lab questions mapped to that module. You can also practise the handout questions on their own.
 - In practice mode you get **instant feedback**, an explanation, and the source (lab step, or module figure and section).
 - **Shuffled** questions and choices on every attempt.
-- **Final Mock Examination** (`#/final`): 80 items in 2 hours, in four tests of 20 items each (I Multiple Choice, II Identification, III Enumeration, IV Matching Type). Items are drawn at random from Modules 1–6 and Labs 2–6 according to a table of specifications. The exam has a countdown timer, the question number, answered and flagged counts, a progress bar, a question navigator grouped by test, flagging (button or **F**) and a review screen for unanswered and flagged items. It warns you at 30, 10, 5 and 1 minutes left and submits automatically at 0:00. An exam in progress survives a page refresh. After you submit, you get your score, a breakdown by test, module, source and category, your weakest areas, and the correct answer, explanation and source for every item.
+- **Final Mock Examination** (`#/final`): 80 items in 2 hours, in three tests: I Multiple Choice with choices A to E (40 items), II True or False (25 items) and III Matching Type (15 items). True and false answers are balanced on each paper. Items are drawn at random from Modules 1–6 and Labs 2–6 according to a table of specifications. The exam has a countdown timer, the question number, answered and flagged counts, a progress bar, a question navigator grouped by test, flagging (button or **F**) and a review screen for unanswered and flagged items. It warns you at 30, 10, 5 and 1 minutes left and submits automatically at 0:00. An exam in progress survives a page refresh. After you submit, you get your score, a breakdown by test, module, source and category, your weakest areas, and the correct answer, explanation and source for every item.
 - **Custom exam**: a timed, balanced sample across chosen labs and module handouts, with a question palette and a full review after you submit.
 - **Mistakes**: practise only the questions you last answered wrong.
 - A **dashboard** and **progress** page with mastery per lab, module and category, plus your attempt history. Progress can be exported as JSON.
@@ -24,9 +25,11 @@ It is plain HTML, CSS and JavaScript, with no build step and no backend. Progres
 
 ## Content sources
 Every question, answer and explanation comes from the uploaded course materials. Each one cites its source.
-- **Lab worksheets 2–6**: 389 questions (288 multiple choice, 101 in the other formats).
-- **Module 2–6 handouts** (text, figures, Key Terms): 356 questions (218 multiple choice, 138 in the other formats).
-- 745 questions in total, with every format represented in every module.
+- **Lab worksheets 2–6**: 389 questions (288 multiple choice, 101 in the other formats), plus 63 True or False statements.
+- **Module 2–6 handouts** (text, figures, Key Terms): 356 questions (218 multiple choice, 138 in the other formats), plus 63 True or False statements.
+- 871 questions in total.
+- Every multiple-choice item has five options. The fifth option (E) is a wrong answer taken from the same source as its question: another role, command, value, file or step that appears there.
+- Each True or False statement restates a fact from the cited source (true) or a misconception that the source corrects (false). The explanation gives the fact.
 - The **Module 1 handout** and the **Lab 1, 7 and 8 worksheets** were not provided. Module 1 covers only the Module 1 tools the labs use, and nothing has been invented to fill the gaps. The *Bash Intermediate* topic is excluded from the exam, as announced.
 
 ## Run locally
@@ -49,11 +52,13 @@ All files sit in the repository root, so they can be uploaded straight to GitHub
 ```
 index.html      app shell
 styles.css      monochrome theme (light/dark)
-registry.js     question registry: QB.add (multiple choice) and QB.addX (other formats)
+registry.js     question registry: QB.add (multiple choice), QB.addX (other formats), QB.addTF, QB.fifth
 check.js        automatic answer checking for enumeration, identification, typing, matching, short answer
 meta.js         course, category and lab metadata + lab study notes
 modules.js      module titles + module study notes (from the handouts)
 final.js        Final Mock Examination: blueprint (80 items / 120 min), sampler, save/restore
+tf.js           True or False statements (labs and module handouts)
+e-choices.js    fifth choice (E) for every multiple-choice item
 q-lab2..6.js    lab multiple-choice banks
 x-lab2..6.js    lab enumeration / identification / typing / matching / short-answer banks
 q-mod2..6.js    module-handout multiple-choice banks

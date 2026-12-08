@@ -1,9 +1,9 @@
 /* Final Mock Examination: blueprint, sampler and persistence.
  *
- * 80 items, 120 minutes, four test types (20 each): Multiple Choice, Identification,
- * Enumeration and Matching. Items are drawn from every module (1–6) and every lab
- * (2–6) that has been loaded, so the exam covers the whole course. The Bash
- * Intermediate topic was not loaded into the question bank, so it cannot appear.
+ * 80 items, 120 minutes, three tests: Multiple Choice (A to E), True or False, and
+ * Matching Type. Items are drawn from every module (1–6) and every lab (2–6) that has
+ * been loaded, so the exam covers the whole course. The Bash Intermediate topic was
+ * not loaded into the question bank, so it cannot appear.
  */
 window.FINAL = {
   title: "ITP 141 Final Mock Examination",
@@ -11,20 +11,19 @@ window.FINAL = {
   total: 80,
   // Test order on the paper, when questions are grouped by type.
   tests: [
-    { t: "mc", roman: "I", name: "Multiple Choice", directions: "Choose the best answer. Each item is worth 1 point." },
-    { t: "ident", roman: "II", name: "Identification", directions: "Identify the term, command, file or concept being described. Spelling is checked with small typos tolerated." },
-    { t: "enum", roman: "III", name: "Enumeration", directions: "List the required items. Where the question says \"in order\", the order counts. An item is correct only when every required answer is correct." },
-    { t: "match", roman: "IV", name: "Matching Type", directions: "Match each item on the left with the correct item on the right. An item is correct only when every pair is correct." },
+    { t: "mc", roman: "I", name: "Multiple Choice", directions: "Choose the best answer from choices A to E. Each item is worth 1 point." },
+    { t: "tf", roman: "II", name: "True or False", directions: "Read each statement carefully. Choose True if the statement is correct, or False if it is not. Each item is worth 1 point." },
+    { t: "match", roman: "III", name: "Matching Type", directions: "Match each item on the left with the correct item on the right. An item is correct only when every pair is correct." },
   ],
-  /* Items per module and test type (sums: 20 per type, 80 in total).
+  /* Items per module and test type (40 multiple choice, 25 true or false, 15 matching).
    * Module 4 carries the most weight: three labs (4, 5, 6) and three topics. */
   quota: {
-    1: { mc: 3, ident: 1, enum: 1, match: 1 },
-    2: { mc: 3, ident: 3, enum: 3, match: 3 },
-    3: { mc: 3, ident: 3, enum: 3, match: 3 },
-    4: { mc: 5, ident: 6, enum: 6, match: 6 },
-    5: { mc: 3, ident: 3, enum: 3, match: 3 },
-    6: { mc: 3, ident: 4, enum: 4, match: 4 },
+    1: { mc: 4, tf: 2, match: 1 },
+    2: { mc: 7, tf: 4, match: 3 },
+    3: { mc: 7, tf: 4, match: 3 },
+    4: { mc: 12, tf: 7, match: 4 },
+    5: { mc: 5, tf: 4, match: 2 },
+    6: { mc: 5, tf: 4, match: 2 },
   },
   storageKey: "itp141-final-exam-v1",
 };
@@ -47,6 +46,7 @@ window.FINAL = {
     const types = FINAL.tests.map((x) => x.t);
     const used = new Set();
     const catUse = {};
+    const tfUse = { true: 0, false: 0 };
     const picked = [];
 
     function take(pool, k) {
@@ -60,12 +60,16 @@ window.FINAL = {
         i++;
         const list = bySrc[s];
         if (!list.length) continue;
-        // least-used category first (random tie-break: the list is already shuffled)
-        let best = 0;
-        list.forEach((q, j) => { if ((catUse[q.cat] || 0) < (catUse[list[best].cat] || 0)) best = j; });
+        // True or False: keep true and false answers balanced on the paper
+        const want = tfUse.true === tfUse.false ? Math.random() < 0.5 : tfUse.true < tfUse.false;
+        const ok = (q) => q.t !== "tf" || !list.some((x) => x.a === want) || q.a === want;
+        // then least-used category first (random tie-break: the list is already shuffled)
+        let best = list.findIndex(ok);
+        list.forEach((q, j) => { if (ok(q) && (catUse[q.cat] || 0) < (catUse[list[best].cat] || 0)) best = j; });
         const q = list.splice(best, 1)[0];
         used.add(q.id);
         catUse[q.cat] = (catUse[q.cat] || 0) + 1;
+        if (q.t === "tf") tfUse[q.a]++;
         out.push(q);
       }
       return out;
@@ -124,7 +128,7 @@ window.FINAL = {
         const q = byId[s.id];
         if (!q) throw new Error("missing question " + s.id);
         const it = { q, done: false, res: null, resp: s.resp, flag: s.flag };
-        if (q.t === "mc") { it.order = s.order.map((i) => ({ text: q.choices[i], correct: i === 0 })); it.picked = s.picked; }
+        if (q.t === "mc" || q.t === "tf") { it.order = s.order.map((i) => ({ text: q.choices[i], correct: i === 0 })); it.picked = s.picked; }
         if (q.t === "match") { it.left = s.left; it.rights = s.rights; }
         return it;
       });
